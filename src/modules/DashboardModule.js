@@ -338,7 +338,7 @@ export class DashboardModule extends BaseModule {
     const gasTrendEl = document.getElementById('dash-gastos-trend');
     if (gasTrendEl) {
       if (prev && prev.egresos > 0) {
-        const diff = (kpis.egresos || 0) - prev.egresos;
+        const diff = Math.abs(kpis.egresos || 0) - prev.egresos;
         const pct = Math.min(Math.abs((diff / prev.egresos) * 100), 999).toFixed(1);
         const spentMore = diff > 0;
         gasTrendEl.className = `finset-trend-pill ${spentMore ? 'trend-down' : 'trend-up'}`;
