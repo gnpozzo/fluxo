@@ -4,7 +4,7 @@ Fluxo organiza movimientos, tarjetas, gastos compartidos, ahorro e inversiones e
 
 ## Estado de esta versión
 
-Versión **6.7.0**, planificación personal/familiar y proyecciones del 4 de diciembre de 2026.
+Versión **6.7.1**, correcciones responsive para celular y tablet del 4 de diciembre de 2026.
 
 - Corregidos aislamiento por usuario, referencias cruzadas y permisos/RPC de Supabase.
 - Escrituras web transaccionales, rollback e idempotencia; cuotas y pagos separados por moneda.
@@ -14,7 +14,7 @@ Versión **6.7.0**, planificación personal/familiar y proyecciones del 4 de dic
 - 31 pruebas automatizadas y 32 verificaciones PostgreSQL aprobadas. Fixtures descartadas por rollback.
 - 10 comprobaciones HTTP en producción aprobadas: autenticación, alta, replay, conflicto, consulta y borrado. Cuenta QA y registros eliminados.
 - Navegador: login, siete módulos y CSP; cinco secciones a 1440, 1024, 768 y 390 px; cinco formularios móviles; monedas y cálculo por porcentaje con API simulada.
-- Build correcto; JavaScript principal **169 kB**, antes 585 kB. Vendors y módulos se descargan por separado.
+- Build correcto; JavaScript principal **171 kB**, antes 585 kB. Vendors y módulos se descargan por separado.
 - `npm audit`: **0 vulnerabilidades reportadas**. CI configurado para sintaxis, pruebas, build y audit; los checks locales y el build Vercel de la versión anterior aprobaron; verificar los runs del commit actual al publicar.
 
 La conexión restringida, CRON_SECRET y SUPABASE_URL están configurados como secretos en Vercel para producción y previews. GitHub está integrado: main publica en https://fluxo-delta.vercel.app. Verificar READY y el commit desplegado después de cada push. El bot tiene configurado el vínculo numérico del usuario; recepción y conversación básica confirmadas por las capturas aportadas.
@@ -28,6 +28,8 @@ La conexión restringida, CRON_SECRET y SUPABASE_URL están configurados como se
 - Metas y límites guardados por ámbito/moneda en servidor, recuperables en PC/celular. El margen del plan no representa saldo bancario disponible.
 
 ## Interfaz multiplataforma
+
+- Menú móvil con un solo logo y cierre propio; encabezado compacto con mes, ámbito y moneda. Grillas, buscador, filtros, cifras grandes y carruseles adaptados a celular y tablet.
 
 - Resumen integra los movimientos: Ingresos/Gastos → categorías → registros. Nuevo movimiento y edición de series siguen disponibles; los demás módulos y accesos rápidos respetan la habilitación de cada cuenta. Al cambiar a una cuenta que deshabilita la sección abierta, se vuelve a Resumen.
 - Dona y evolución mensual junto a los movimientos en Resumen, con filtros cruzados: clic en dona, barra, etiqueta de mes o leyenda; Ctrl/Cmd+clic para sumar/quitar selecciones. Categorías, meses y tipos se combinan y actualizan las listas y gráficos del módulo. Limpiar selección restaura el contexto. Botón compacto de filtros con icono de embudo y modal con Aplicar/Cancelar y limpieza. Vaciar consumos tiene un botón directo y conserva su confirmación.

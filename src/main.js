@@ -4,6 +4,7 @@
 
 import './styles/main.css';
 import './styles/design-system.css';
+import './styles/responsive.css';
 import './core/Shell.js';
 
 // 1. Initialize namespace and BaseModule

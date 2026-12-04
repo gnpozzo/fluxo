@@ -91,6 +91,7 @@
         <!-- Isotipo para barra contraída -->
         <img src="/isotipo-azul.png" alt="Fluxo" class="sidebar-logo-img sidebar-logo-collapsed logo-light" style="height:36px;width:36px;object-fit:contain;">
         <img src="/isotipo-blanco.png" alt="Fluxo" class="sidebar-logo-img sidebar-logo-collapsed logo-dark" style="height:36px;width:36px;object-fit:contain;">
+        <button class="sidebar-close" id="sidebar-close" type="button" aria-label="Cerrar menú" title="Cerrar menú"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
 
       <!-- Navigation -->
@@ -153,7 +154,7 @@
       <!-- ── APP HEADER (FinSet Layout) ────────────────────────── -->
       <header class="app-header">
         <div class="app-header-left">
-          <button class="sidebar-toggle" id="sidebar-toggle" aria-label="Abrir menú" title="Abrir menú">
+          <button class="sidebar-toggle" id="sidebar-toggle" aria-controls="app-sidebar" aria-expanded="false" aria-label="Abrir menú" title="Abrir menú">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="3" y1="12" x2="21" y2="12"></line>
               <line x1="3" y1="6" x2="21" y2="6"></line>
@@ -177,6 +178,7 @@
                 <line x1="8" y1="2" x2="8" y2="6"></line>
                 <line x1="3" y1="10" x2="21" y2="10"></line>
               </svg>
+              <span class="month-compact-label" id="month-compact-label" aria-hidden="true"></span>
               <input type="month" id="selector-mes" aria-label="Seleccionar mes">
             </div>
 
@@ -199,7 +201,7 @@
         <div class="app-header-actions">
           <!-- Quick Add Dropdown Button -->
           <div class="topbar-quick-add-wrap" id="topbar-quick-add-wrap">
-            <button class="btn btn-primary btn-sm topbar-quick-add" id="topbar-btn-nuevo" aria-haspopup="true" aria-expanded="false" title="Registrar nuevo movimiento">
+            <button class="btn btn-primary btn-sm topbar-quick-add" id="topbar-btn-nuevo" aria-label="Nuevo registro" aria-haspopup="true" aria-expanded="false" title="Registrar nuevo movimiento">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
               <span>Nuevo</span>
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="topbar-qa-chevron"><polyline points="6 9 12 15 18 9"/></svg>

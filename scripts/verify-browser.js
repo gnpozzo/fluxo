@@ -442,8 +442,77 @@ try {
  assert.ok(await page.$eval('#modal-financial-plan .modal-dialog',el=>el.getBoundingClientRect().right<=innerWidth));
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-financial-plan')).opacity==='1');
  await page.screenshot({path:'.audit.local/planning-mobile.png'});await page.keyboard.press('Escape');
+
+ // Realistic family ledger, large figures and long labels at phone/tablet breakpoints.
+ const richRows=[{...manual,id_movimiento:'RESP-MANUAL',importe:539526,descripcion:'Adoratrices Matrícula del colegio familiar',categoria_nombre:'Educación y gastos familiares compartidos'},
+ {...cardMovement,id_movimiento:'RESP-CARD',importe:48466.68,descripcion:'La segunda coo8758204-02/03-000-046 · Seguro del automóvil familiar'},
+ {...current[2],id_movimiento:'RESP-INCOME',importe:3040200,descripcion:'Sueldo familiar de referencia'}];
+ const richData={...operationData,movimientos:richRows,movimientosHistoricos:richRows,kpis:{ingresos:3040200,egresos:-587992.68,resultado:2452207.32},kpisPorMoneda:{ARS:{ingresos:3040200,egresos:587992.68,resultado:2452207.32}}};
+ await page.setViewport({width:1440,height:960});await openNavigation(1440);await click('#nav-btn-dashboard');await page.waitForNetworkIdle();
+ await click('#sidebar-collapse-btn');
+ for(const width of [320,360,390,412,600,768,820,1024,1440]) {
+  await page.setViewport({width,height:900});
+  await page.waitForNetworkIdle();
+  await page.evaluate(async data=>{const mod=await App.Modules.dashboard.load();mod._render(data);},richData);
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#vista-dashboard')).opacity==='1');
+  if(width<=900) {
+   await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+   assert.ok(await page.$eval('.app-header',el=>el.getBoundingClientRect().height<145),'compact header at '+width);
+   await click('#sidebar-toggle');await page.waitForFunction(()=>document.getElementById('sidebar-toggle').getAttribute('aria-expanded')==='true');
+   const drawer=await page.$eval('#app-sidebar',el=>({logos:[...el.querySelectorAll('.sidebar-logo-img')].filter(n=>n.getBoundingClientRect().width>0).length,collapse:getComputedStyle(el.querySelector('.sidebar-collapse-btn')).display,close:getComputedStyle(el.querySelector('.sidebar-close')).display,mainInert:document.querySelector('.main-wrapper').inert}));
+   assert.equal(drawer.logos,1,'one logo at '+width);assert.equal(drawer.collapse,'none');assert.notEqual(drawer.close,'none');assert.ok(drawer.mainInert);
+   await page.waitForFunction(()=>Math.abs(document.getElementById('app-sidebar').getBoundingClientRect().left)<1);
+   if(width===390)await page.screenshot({path:'.audit.local/responsive-drawer-390.png'});
+   await click('#sidebar-close');await page.waitForFunction(()=>document.getElementById('app-sidebar').inert);
+   assert.equal(await page.$eval('#sidebar-toggle',el=>el.getAttribute('aria-expanded')),'false');
+   await click('#sidebar-toggle');await page.keyboard.press('Escape');await page.waitForFunction(()=>document.getElementById('app-sidebar').inert);
+   await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+  }
+  const result=await page.evaluate(()=>{
+   const boxes=nodes=>[...nodes].map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
+   const overlap=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
+   const cards=boxes(document.querySelectorAll('#dash-kpi-grid > *, .planning-metrics > *'));
+   const header=boxes(document.querySelectorAll('.app-header-left,.app-header-actions,.app-header-center'));
+   const inputs=boxes(document.querySelectorAll('#dash-widget-movimientos .dh-filter-tabs,#dash-widget-movimientos .dh-search-box,#dash-widget-movimientos .ux-filter-trigger'));
+   const rows=[...document.querySelectorAll('#dash-mov-list .dh-drill-row')].every(el=>{const cells=boxes(el.querySelectorAll('.dh-col-main,.dh-col-medio,.dh-col-amount'));return cells.every((a,i)=>cells.every((b,j)=>i===j||!overlap(a,b)));});
+   const all=[cards,header,inputs].every(group=>group.every((a,i)=>group.every((b,j)=>i===j||!overlap(a,b))));
+   const fit=[...document.querySelectorAll('#dash-kpi-grid .finset-kpi-value')].every(el=>el.scrollWidth<=el.clientWidth+1);
+   return {all,rows,fit,overflow:document.documentElement.scrollWidth>innerWidth+2 || document.querySelector('.main-content').scrollWidth>document.querySelector('.main-content').clientWidth+2};
+  });
+  assert.ok(result.all,'cards, header and search controls do not overlap at '+width);assert.ok(result.rows,'row columns at '+width);assert.ok(result.fit,'large KPI fits at '+width);assert.equal(result.overflow,false,'no page overflow at '+width);
+  await page.$eval('#dash-widget-movimientos',el=>el.scrollIntoView({block:'start'}));
+  await page.screenshot({path:'.audit.local/responsive-ledger-'+width+'.png'});
+ }
+
+ fixtures.getDashboardData=richData;
+ const phone=await browser.newPage();
+ await phone.setViewport({width:412,height:915,isMobile:true,hasTouch:true,deviceScaleFactor:3});
+ phone.on('pageerror',error=>errors.push(error.message));
+ await phone.setRequestInterception(true);phone.on('request',request=>{
+  const address=request.url();
+  if(address.startsWith('https://qa.supabase.co/'))return request.respond({status:200,contentType:'application/json',body:JSON.stringify(user),headers:{'Access-Control-Allow-Origin':'*'}});
+  if(!address.startsWith('http://127.0.0.1:')&&!address.startsWith('data:'))return request.abort();
+  return request.continue();
+ });
+ await phone.goto(url,{waitUntil:'networkidle0'});
+ await phone.waitForFunction(()=>window.App?.Auth?.user?.id && getComputedStyle(document.querySelector('#login-overlay')).display==='none');
+ await phone.waitForSelector('#dash-mov-list [data-id="RESP-MANUAL"]');
+ assert.equal(await phone.evaluate(()=>document.documentElement.clientWidth),412,'mobile layout viewport matches CSS width');
+ assert.ok(await phone.$eval('.app-header',el=>el.getBoundingClientRect().height<145));
+ assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2 || document.querySelector('.main-content').scrollWidth>document.querySelector('.main-content').clientWidth+2),false);
+ await phone.screenshot({path:'.audit.local/responsive-android-top.png'});
+ await phone.$eval('#dash-widget-movimientos',el=>el.scrollIntoView({block:'start'}));
+ await phone.screenshot({path:'.audit.local/responsive-android-ledger.png'});
+ await phone.locator('#sidebar-toggle').click();await phone.waitForFunction(()=>Math.abs(document.getElementById('app-sidebar').getBoundingClientRect().left)<1);
+ await phone.screenshot({path:'.audit.local/responsive-android-drawer.png'});
+ await phone.locator('#sidebar-close').click();await phone.close();
+ await page.setViewport({width:390,height:844});await page.waitForNetworkIdle();
  await page.evaluate(()=>window.toggleAppTheme());
  assert.equal(await page.$eval('html',el=>el.dataset.theme),'dark');
+ await click('#sidebar-toggle');await page.waitForFunction(()=>document.getElementById('sidebar-toggle').getAttribute('aria-expanded')==='true');
+ const darkLogos=await page.$eval('#app-sidebar',el=>[...el.querySelectorAll('.sidebar-logo-img')].filter(n=>n.getBoundingClientRect().width>0).map(n=>n.className));
+ assert.equal(darkLogos.length,1);assert.ok(darkLogos[0].includes('logo-dark'));
+ await click('#sidebar-close');
  assert.deepEqual(errors,[]);
  console.log('PASS: login, seven modules, five responsive views, shared analytics layout and typography, aligned totals and bounded ledger scrolling; account module gating, card carousel, crossed chart filters, grouped Resumen, badges, row details and payment toggles, five mobile forms, currency percentages, theme and CSP (mocked API).');
 }catch(error){if(browser){const pages=await browser.pages();console.log(await pages.at(-1).evaluate(()=>[...document.querySelectorAll('.vista-container.active *')].filter(el=>el.scrollWidth>el.clientWidth+3&&el.getBoundingClientRect().width>0).map(el=>({tag:el.tagName,id:el.id,classes:el.className,width:el.clientWidth,scroll:el.scrollWidth})).slice(0,20)));await pages.at(-1).screenshot({path:'.audit.local/ux-failure.png'});}throw error;}finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

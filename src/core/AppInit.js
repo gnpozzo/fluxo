@@ -289,14 +289,61 @@ class AppInit {
       const btnSidebarToggle = document.getElementById('sidebar-toggle');
       const sidebarEl = document.getElementById('app-sidebar');
       const backdropEl = document.getElementById('sidebar-backdrop');
-      btnSidebarToggle?.addEventListener('click', () => {
-        sidebarEl?.classList.toggle('sidebar-open');
-        backdropEl?.classList.toggle('open');
+      const mobileDrawer=window.matchMedia('(max-width: 900px)');
+      const mainWrapper=document.querySelector('.main-wrapper');
+      let drawerWasOpen=false;
+      const setDrawer=open=>{
+        sidebarEl?.classList.toggle('sidebar-open',open);
+        backdropEl?.classList.toggle('open',open);
+      };
+      const syncDrawer=()=>{
+        const mobile=mobileDrawer.matches,open=mobile && sidebarEl?.classList.contains('sidebar-open');
+        btnSidebarToggle?.setAttribute('aria-expanded',String(!!open));
+        if(sidebarEl) {
+          sidebarEl.inert=mobile && !open;
+          if(open){sidebarEl.setAttribute('role','dialog');sidebarEl.setAttribute('aria-modal','true');sidebarEl.setAttribute('aria-label','Menú principal');}
+          else {sidebarEl.removeAttribute('role');sidebarEl.removeAttribute('aria-modal');sidebarEl.removeAttribute('aria-label');}
+        }
+        if(mainWrapper) mainWrapper.inert=!!open;
+        if(open && !drawerWasOpen) document.getElementById('sidebar-close')?.focus();
+        if(!open && drawerWasOpen && mobile) btnSidebarToggle?.focus();
+        drawerWasOpen=!!open;
+      };
+      btnSidebarToggle?.addEventListener('click',()=>setDrawer(!sidebarEl?.classList.contains('sidebar-open')));
+      backdropEl?.addEventListener('click',()=>setDrawer(false));
+      document.getElementById('sidebar-close')?.addEventListener('click',event=>{event.stopPropagation();setDrawer(false);});
+      sidebarEl?.addEventListener('keydown',event=>{
+        if(!mobileDrawer.matches || !sidebarEl.classList.contains('sidebar-open'))return;
+        if(event.key==='Escape'){event.preventDefault();setDrawer(false);return;}
+        if(event.key==='Tab'){
+          const items=[...sidebarEl.querySelectorAll('button:not([disabled]),[href],[tabindex="0"]')].filter(el=>el.getBoundingClientRect().width>0 && getComputedStyle(el).visibility!=='hidden');
+          const first=items[0],last=items.at(-1);
+          if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
+          else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
+        }
       });
-      backdropEl?.addEventListener('click', () => {
-        sidebarEl?.classList.remove('sidebar-open');
-        backdropEl?.classList.remove('open');
+      if(sidebarEl)new MutationObserver(syncDrawer).observe(sidebarEl,{attributes:true,attributeFilter:['class']});
+      mobileDrawer.addEventListener('change',()=>{
+        setDrawer(false);
+        if(!mobileDrawer.matches){
+          const collapsed=localStorage.getItem('fluxo_sidebar_collapsed')==='true';
+          sidebarEl?.classList.toggle('collapsed',collapsed);
+          document.documentElement.style.setProperty('--sidebar-w',collapsed?'72px':'240px');
+        }
+        syncDrawer();
       });
+      syncDrawer();
+      const syncMonthLabel=()=>{
+        const value=document.getElementById('selector-mes')?.value;
+        const label=document.getElementById('month-compact-label');
+        if(label && /^\d{4}-\d{2}$/.test(value))label.textContent=new Intl.DateTimeFormat('es-AR',{month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(value+'-01T12:00:00Z'));
+      };
+      document.getElementById('selector-mes')?.addEventListener('change',syncMonthLabel);
+      document.getElementById('selector-mes')?.addEventListener('click',event=>{
+        if(mobileDrawer.matches)try{event.currentTarget.showPicker?.();}catch{/* Native input remains available on older browsers. */}
+      });
+      App.Events.on('store:mes-changed',syncMonthLabel);syncMonthLabel();
+
 
     } catch (err) {
       App.error('AppInit', 'boot', 'Error fatal en boot', err);

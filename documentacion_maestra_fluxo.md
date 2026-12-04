@@ -1,6 +1,6 @@
 # Documentación maestra de Fluxo
 
-Actualizada el **4 de diciembre de 2026**, Argentina. Versión **6.7.0**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
+Actualizada el **4 de diciembre de 2026**, Argentina. Versión **6.7.1**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
 
 ## Estado y alcance actuales
 
@@ -585,3 +585,11 @@ Límites: no se incorporan conciliación de saldos bancarios, financiación/inte
 ### Verificación de publicación 6.7.0
 
 GitHub Actions y Vercel Production aprobaron el despliegue. HTTP productivo con identidad QA temporal: 14 aserciones aprobadas en dos ejecuciones completas (plan guardado/recuperado, cruce de año, aislamiento y proyección, más autenticación y CRUD/idempotencia). Identidad y fixtures eliminadas en finally. La primera ejecución encontró un 500 aislado en getInitialData; no se reprodujo en las dos siguientes y no se atribuye una causa confirmada ni una reparación específica. Se corrigió además la tendencia de gastos: compara magnitudes positivas para evitar mostrar aumentos como mejoras. Dependencias actualizadas a versiones compatibles sin alertas npm audit reportadas.
+
+## Correcciones responsive — 6.7.1, 4 de diciembre de 2026
+
+Menú móvil con un único logo, cierre propio, Escape, cierre por fondo y foco contenido en el drawer. El modo contraído de escritorio se conserva al cambiar de tamaño, pero no afecta el ancho ni los logos del móvil. El encabezado usa filas explícitas: navegación/acciones y contexto (mes compacto, ámbito y moneda), evitando que los controles empujen el contenido. Mantiene selector nativo de mes y nombres accesibles en acciones de icono.
+
+Grillas de indicadores con columnas flexibles para tablet y una columna en celular; cifras grandes y descripciones extensas respetan los límites. Búsqueda y filtros reciben posiciones separadas; importes y estados conservan su alineación en filas. En móvil, flechas de carrusel debajo del plástico para que el conjunto no desborde los paneles. Las vistas y cálculos financieros no cambian.
+
+Verificación: cinco módulos en 1440/1024/768/390 px; casos con montos familiares y textos largos en 320/360/390/412/600/768/820/1024/1440 px; emulación móvil táctil 412 px y DPR 3; prueba de un solo logo, foco, cierre y temas. Se conservan los checks funcionales de filtros cruzados, planificación, pagos y formularios. Las pruebas de navegador son emuladas, no una certificación en dispositivos físicos.
