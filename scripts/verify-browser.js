@@ -5,6 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
+import { planMonth, rollingMonths } from '../shared/financial-model.js';
 
 const user={id:'11111111-1111-4111-8111-111111111111',email:'qa@example.test',aud:'authenticated',role:'authenticated',user_metadata:{full_name:'QA'}};
 const account={id_cuenta_principal:'QA',nombre:'QA',activa:true,es_predeterminada:true,modulo_tarjetas_activo:true,modulo_cc_activo:true,modulo_ahorro_activo:true,modulo_inversiones_activo:true};
@@ -25,8 +26,19 @@ const fixtures={
 };
 const csp=JSON.parse(fs.readFileSync('vercel.json')).headers[0].headers.find(h=>h.key==='Content-Security-Policy').value;
 const paymentRequests=[];
+const plans={};const planRequests=[];
 const server=http.createServer((req,res)=>{
  res.setHeader('Content-Security-Policy',csp);
+ if(['/api/getFinancialPlan','/api/admin_saveFinancialPlan'].includes(req.url)) {
+  let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
+   const body=JSON.parse(raw),currency=body.moneda||'ARS';
+   res.setHeader('Content-Type','application/json');
+   if(req.url==='/api/admin_saveFinancialPlan') {planRequests.push(body);for(const month of rollingMonths(body.mes,body.repeat||1))plans[`${body.cuenta}:${currency}:${month}`]={...body.plan,scenarios:month===body.mes?body.plan.scenarios:[]};res.end(JSON.stringify({success:true}));return;}
+   const accounts=[account,emptyAccount].filter(a=>body.cuenta==='ALL'||a.id_cuenta_principal===body.cuenta).map(a=>({...a,months:rollingMonths(body.mes).map(mes=>{const plan=plans[`${a.id_cuenta_principal}:${currency}:${mes}`]||{};return {mes,plan,...planMonth([],plan,currency)};})}));
+   const months=rollingMonths(body.mes).map((mes,index)=>{const total={mes};for(const key of ['resultadoPrevisto','egresosPendientes','comprometido','estimado','presupuestado','reservaPrevista','margenPlanificado','margenEscenario'])total[key]=accounts.reduce((n,a)=>n+a.months[index][key],0);return total;});
+   res.end(JSON.stringify({success:true,cuenta:body.cuenta,mes:body.mes,moneda:currency,accounts,months,cobertura:'Plan de prueba. No es saldo bancario.'}));
+  });return;
+ }
  if(req.url==='/api/togglePago' && req.method==='POST') {
   let body='';req.on('data',chunk=>{body+=chunk;});req.on('end',()=>{
    const request=JSON.parse(body);paymentRequests.push(request);
@@ -47,7 +59,7 @@ const executable=process.env.BROWSER_PATH||['C:/Program Files/Google/Chrome/Appl
 let browser;
 try {
  browser=await puppeteer.launch({executablePath:executable,headless:true});
- const page=await browser.newPage();await page.setViewport({width:1440,height:960});
+ const page=await browser.newPage();const click=selector=>page.locator(selector).click();await page.setViewport({width:1440,height:960});
  const errors=[],loaded=[];
  page.on('pageerror',error=>errors.push(error.message));
  page.on('console',message=>{if(message.type()==='error' && !message.text().includes('Failed to load resource'))errors.push(message.text());});
@@ -75,19 +87,19 @@ try {
  await page.waitForSelector('.modal-open');
  assert.equal(await page.$$eval('[onclick],[onerror],[onsubmit]',els=>els.length),0);
  await page.screenshot({path:'.audit.local/browser-smoke.png',fullPage:true});
- await page.click('.modal-open .modal-x');
+ await click('.modal-open .modal-x');
  await page.setViewport({width:390,height:844});
  await page.waitForFunction(()=>Math.abs(document.querySelector('.main-wrapper').getBoundingClientRect().left)<1);
  await page.waitForFunction(()=>{const button=document.querySelector('#sidebar-toggle'),r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
- await page.click('#sidebar-toggle');
+ await click('#sidebar-toggle');
  assert.equal(await page.$eval('#app-sidebar',el=>el.classList.contains('sidebar-open')),true);
- await page.click('#sidebar-backdrop',{offset:{x:385,y:400}});
+ await click('#sidebar-backdrop',{offset:{x:385,y:400}});
  assert.equal(await page.$eval('#app-sidebar',el=>el.classList.contains('sidebar-open')),false);
  await page.screenshot({path:'.audit.local/browser-mobile.png',fullPage:true});
  const openNavigation = async width => {
   if(width<=900){
    await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
-   await page.click('#sidebar-toggle');
+   await click('#sidebar-toggle');
   }
   await page.waitForFunction(()=>Math.abs(document.querySelector('#app-sidebar').getBoundingClientRect().left)<1);
  };
@@ -97,7 +109,7 @@ try {
   await page.setViewport({width,height:960});
   for(const [name,id] of [['Resumen','nav-btn-dashboard'],['Tarjetas','tab-btn-tarjetas'],['Gastos compartidos','tab-btn-cc'],['Ahorro','tab-btn-ahorro'],['Inversiones','tab-btn-inversiones']]){
    await openNavigation(width);
-   await page.click('#'+id);
+   await click('#'+id);
    await page.waitForFunction(name=>document.querySelector('#page-title')?.textContent===name,{},name);
    const chartIds = {Resumen:['dash-widget-moneyflow','dash-widget-categories'],Movimientos:['mov-donut-wrap','mov-evolucion-wrap'],Tarjetas:['tc-widget-moneyflow','tc-widget-categories'],'Gastos compartidos':['cc-widget-moneyflow','cc-widget-categories'],Ahorro:['aho-widget-moneyflow','aho-widget-categories'],Inversiones:['inv-widget-moneyflow','inv-widget-categories']};
    await page.waitForFunction(ids=>ids.every(id=>{const el=document.getElementById(id);return el && el.getBoundingClientRect().height>0 && !el.closest('details:not([open])');}),{},chartIds[name]);
@@ -106,9 +118,9 @@ try {
    assert.equal(overflow,false,'page overflow in '+name+' at '+width);
   }
   await openNavigation(width);
-  await page.click('#tab-btn-tarjetas');
+  await click('#tab-btn-tarjetas');
   await page.waitForSelector('#tc-carousel-visual');
-  if (!(await page.$eval('#tc-carousel-visual',el=>el.textContent)).includes('Visa QA')) await page.click('#tc-carousel-next');
+  if (!(await page.$eval('#tc-carousel-visual',el=>el.textContent)).includes('Visa QA')) await click('#tc-carousel-next');
   assert.equal(await page.$('#tc-card-select'),null);
   assert.ok((await page.$eval('#tc-carousel-visual',el=>el.textContent)).includes('Visa QA'));
   assert.equal(await page.$eval('#tc-btn-pagar-resumen',el=>el.disabled),true,'empty statement cannot register payment');
@@ -120,7 +132,7 @@ try {
   if(width===390){
    await page.$eval('#vista-tarjetas .ux-filter-trigger',el=>el.scrollIntoView({block:'center'}));
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-   await page.click('#vista-tarjetas .ux-filter-trigger');
+   await click('#vista-tarjetas .ux-filter-trigger');
    await page.waitForSelector('#modal-filtros-vista-tarjetas.modal-open');
    await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-filtros-vista-tarjetas')).opacity==='1');
    assert.ok(await page.$eval('#modal-filtros-vista-tarjetas .modal-dialog',el=>el.getBoundingClientRect().right<=innerWidth));
@@ -132,24 +144,24 @@ try {
  await page.setViewport({width:1440,height:960});
  await openNavigation(1440);
  // Filters are staged in a compact modal; cancel and Escape keep the active selection.
- await page.click('#tab-btn-tarjetas');
- await page.click('#vista-tarjetas .ux-filter-trigger');
+ await click('#tab-btn-tarjetas');
+ await click('#vista-tarjetas .ux-filter-trigger');
  await page.waitForSelector('#modal-filtros-vista-tarjetas.modal-open');
  assert.equal(await page.$eval('#vista-tarjetas .ux-filter-trigger svg',el=>!!el.querySelector('polygon')),true);
  assert.equal(await page.$eval('#vista-tarjetas .ux-filter-trigger',el=>el.getBoundingClientRect().height),34);
  await page.select('#tc-cuenta-filter-draft','personal');
- await page.click('#modal-filtros-vista-tarjetas .modal-cancel');
+ await click('#modal-filtros-vista-tarjetas .modal-cancel');
  assert.equal(await page.$eval('#tc-cuenta-filter',el=>el.value),'');
- await page.click('#vista-tarjetas .ux-filter-trigger');
+ await click('#vista-tarjetas .ux-filter-trigger');
  await page.select('#tc-cuenta-filter-draft','personal');
- await page.click('#modal-filtros-vista-tarjetas .modal-confirm');
+ await click('#modal-filtros-vista-tarjetas .modal-confirm');
  assert.equal(await page.$eval('#tc-cuenta-filter',el=>el.value),'personal');
  assert.equal(await page.$eval('#vista-tarjetas .ux-filter-count',el=>el.textContent),'1');
- await page.click('#vista-tarjetas .ux-filter-trigger');
+ await click('#vista-tarjetas .ux-filter-trigger');
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-filtros-vista-tarjetas')).opacity==='1');
  await page.screenshot({path:'.audit.local/ux-filtros-modal-1440.png'});
- await page.click('#modal-filtros-vista-tarjetas .ux-filter-modal-fields > button');
- await page.click('#modal-filtros-vista-tarjetas .modal-confirm');
+ await click('#modal-filtros-vista-tarjetas .ux-filter-modal-fields > button');
+ await click('#modal-filtros-vista-tarjetas .modal-confirm');
  assert.equal(await page.$eval('#tc-cuenta-filter',el=>el.value),'');
  await page.select('#selector-cuenta','EMPTY');
  await page.waitForFunction(()=>App.Store.cuenta==='EMPTY');
@@ -158,27 +170,27 @@ try {
  for(const action of ['tarjeta','cc','ahorro','inversion']) assert.equal(await page.$eval('[data-qa-action='+action+']',el=>el.hidden),true);
  assert.equal(await page.$('#tab-btn-movimientos'),null);
  await page.select('#selector-cuenta','QA');
- await page.click('#tab-btn-ahorro');
+ await click('#tab-btn-ahorro');
  await page.waitForSelector('#aho-btn-ars');
- await page.click('#pill-usd');
+ await click('#pill-usd');
  await page.waitForFunction(()=>App.Store.globalCurrency==='USD');
  assert.equal(await page.$eval('#aho-btn-ars',el=>getComputedStyle(el.parentElement).display),'none');
- await page.click('#nav-btn-dashboard');
+ await click('#nav-btn-dashboard');
  await page.waitForSelector('#dash-btn-nuevo-movimiento');
- await page.click('#dash-btn-nuevo-movimiento');
+ await click('#dash-btn-nuevo-movimiento');
  await page.waitForSelector('#modal-movimientos.modal-open');
  assert.equal(await page.$eval('#modal-movimientos select[name=moneda]',el=>el.value),'USD','new movement keeps explicit selected currency');
- await page.click('#modal-movimientos .modal-x');
+ await click('#modal-movimientos .modal-x');
 
  // Filled fixtures verify currency separation and percentage-based amounts.
  const income = (id,moneda,importe)=>({id_movimiento:id,id_cuenta_principal:'QA',tipo_mov:'INGRESO',fecha:'2026-10-05',descripcion:id,moneda,importe});
  fixtures.getDashboardData={success:true,kpis:{ingresos:700,egresos:0,resultado:700},kpisPorMoneda:{ARS:{ingresos:700,egresos:0,resultado:700},USD:{ingresos:100,egresos:0,resultado:100}},movimientos:[income('INGRESO-ARS','ARS',700),income('INGRESO-USD','USD',100)],evolucionPorMoneda:{ARS:[],USD:[]}};
- await page.evaluate(async data=>{App.API.invalidateAll();const mod=await App.Modules.movimientos.load();mod._render(data);},fixtures.getDashboardData);
+ await page.waitForNetworkIdle();await page.evaluate(async data=>{App.API.invalidateAll();const mod=await App.Modules.movimientos.load();mod._render(data);},fixtures.getDashboardData);
  const tableText=await page.$eval('#mov-tabla-wrap',el=>el.textContent);
  assert.ok(tableText.includes('INGRESO-USD')&&!tableText.includes('INGRESO-ARS'));
- await page.click('#dash-btn-nuevo-movimiento');
+ await click('#dash-btn-nuevo-movimiento');
  await page.waitForSelector('#modal-movimientos.modal-open');
- await page.click('#btn-modo-monto-pct');
+ await click('#btn-modo-monto-pct');
  await page.waitForFunction(()=>document.querySelector('#modal-movimientos input[name=importe]').value==='25.00');
  await page.select('#modal-movimientos select[name=moneda]','ARS');
  await page.waitForFunction(()=>document.querySelector('#modal-movimientos input[name=importe]').value==='175.00');
@@ -186,34 +198,36 @@ try {
  assert.ok((await page.$eval('#info-gasto-pct',el=>el.textContent)).includes('$ 700,00'),'ARS base stays native with global USD');
  assert.equal(await page.evaluate(()=>App.Utils.formatearMonedaNativa(100,'USD')),'US$ 100,00');
  await page.screenshot({path:'.audit.local/ux-movimiento-form-1440.png'});
- await page.click('#modal-movimientos .modal-x');
+ await click('#modal-movimientos .modal-x');
  const emptyConsumos = fixtures.getConsumosTC;
  fixtures.getConsumosTC = {success:true,kpis:{},consumos:[{id_consumo_tarjeta:'ARS-TC',id_tarjeta:'QA-CARD',fecha:'2026-10-05',importe:20,moneda:'ARS',descripcion:'Consumo ARS',pagado:false},{id_consumo_tarjeta:'USD-TC',id_tarjeta:'QA-CARD',fecha:'2026-10-05',importe:10,moneda:'USD',descripcion:'Consumo USD',pagado:false}]};
  await page.evaluate(()=>App.API.invalidateAll());
- await page.click('#tab-btn-tarjetas');
- await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();await mod.cargar();mod._render(data);},fixtures.getConsumosTC);
- await page.click('#tc-btn-pagar-resumen');
+ await click('#tab-btn-tarjetas');
+ await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();await mod.cargar();mod._render(data);},fixtures.getConsumosTC);
+ await click('#tc-btn-pagar-resumen');
  await page.waitForSelector('#modal-tc-pagar-resumen.modal-open');
  const paymentText=await page.$eval('#modal-tc-pagar-resumen .modal-body',el=>el.textContent);
  assert.ok(paymentText.includes('$ 20,00') && paymentText.includes('US$ 10,00'),'payment confirmation keeps both native currencies under global USD');
- await page.click('#modal-tc-pagar-resumen .modal-x');
+ await click('#modal-tc-pagar-resumen .modal-x');
  fixtures.getConsumosTC = emptyConsumos;
- await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);},fixtures.getConsumosTC);
+ await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);},fixtures.getConsumosTC);
  await page.setViewport({width:390,height:844});
  for(const [nav,button] of [['nav-btn-dashboard','dash-btn-nuevo-movimiento'],['tab-btn-tarjetas','tc-btn-nuevo-inline'],['tab-btn-cc','cc-btn-nuevo'],['tab-btn-ahorro','aho-btn-nuevo'],['tab-btn-inversiones','inv-btn-nuevo']]){
-  await openNavigation(390);await page.click('#'+nav);
+  await openNavigation(390);await click('#'+nav);
   await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
-  await page.click('#'+button);await page.waitForSelector('.modal-open');
+  await click('#'+button);await page.waitForSelector('.modal-open');
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.modal-open')).opacity==='1' && getComputedStyle(document.querySelector('.modal-open .modal-content')).transform==='matrix(1, 0, 0, 1, 0, 0)');
   const fit=await page.$eval('.modal-open .modal-dialog',el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth+2;});
   assert.ok(fit,'mobile form fits: '+button);
   await page.screenshot({path:'.audit.local/ux-form-'+button+'-390.png'});
-  await page.click('.modal-open .modal-x');
+  await click('.modal-open .modal-x');
  }
 
+ await page.evaluate(()=>App.Store.setMes('2026-10'));
+ await page.waitForNetworkIdle();
  // Cross-filtering uses real canvas clicks and keyboard modifiers, with historical category detail.
  await page.setViewport({width:1440,height:960});
- await page.click('#pill-ars');
+ await click('#pill-ars');
  const movement=(id,cat,mes,importe,tipo='EGRESO')=>({id_movimiento:id,id_cuenta_principal:'QA',categoria_nombre:cat,fecha:mes+'-05',importe,tipo_mov:tipo,moneda:'ARS',descripcion:id});
  const current=[movement('VIVIENDA-OCT','Vivienda','2026-10',100),movement('COMIDA-OCT','Comida','2026-10',50),movement('SUELDO-OCT','Sueldo','2026-10',500,'INGRESO')];
  const historical=[movement('VIVIENDA-SEP','Vivienda','2026-09',40),movement('COMIDA-SEP','Comida','2026-09',10),...current];
@@ -239,63 +253,78 @@ try {
   ['dashboard','nav-btn-dashboard','dash-categories-legend','dash-moneyflow-canvas','dash-mov-list']
 
  ]){
-  await page.click('#'+nav);await page.evaluate(async({name,data})=>{const mod=await App.Modules[name].load();await mod.cargar();mod._render(data);},{name,data:crossData});
+  await click('#'+nav);await page.evaluate(async({name,data})=>{const mod=await App.Modules[name].load();await mod.cargar();mod._render(data);},{name,data:crossData});
   await page.waitForFunction(name=>document.querySelector('.vista-container.active')?.id==='vista-'+name && getComputedStyle(document.querySelector('.vista-container.active')).opacity==='1',{},name);
-  await page.click('#'+legend+' [aria-label="Filtrar: Vivienda"]');
+  await click('#'+legend+' [aria-label="Filtrar: Vivienda"]');
   let text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-OCT')&&!text.includes('COMIDA-OCT'),name+' category filters list');
   assert.deepEqual((await readChart(bar)).datasets[1],[40,100],name+' category filters monthly bars');
-  await page.keyboard.down('Control');await page.click('#'+legend+' [aria-label="Filtrar: Comida"]');await page.keyboard.up('Control');
+  await page.keyboard.down('Control');await click('#'+legend+' [aria-label="Filtrar: Comida"]');await page.keyboard.up('Control');
   assert.deepEqual((await readChart(bar)).datasets[1],[50,150],name+' Ctrl adds category');
   await canvasClick(bar,0,1);text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-SEP')&&!text.includes('VIVIENDA-OCT'),name+' month cascades');
   await canvasClick(bar,1,1,'axis',true);text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-OCT')&&text.includes('VIVIENDA-SEP'),name+' Ctrl axis label adds month');
-  await page.click('#vista-'+name+' .chart-filter-status button:last-child');
+  await click('#vista-'+name+' .chart-filter-status button:last-child');
   await canvasClick(bar,0,0,'legend');assert.ok(!(await page.$eval('#'+list,el=>el.textContent)).includes('COMIDA-OCT'),name+' native legend filters list');
-  await page.click('#vista-'+name+' .chart-filter-status button:last-child');
+  await click('#vista-'+name+' .chart-filter-status button:last-child');
  }
- await page.click('#tab-btn-tarjetas');
+ await click('#tab-btn-tarjetas');
+ await page.evaluate(()=>App.Store.setGlobalCurrency('ARS'));
  const tcData={success:true,kpis:{},consumos:current.filter(m=>m.tipo_mov==='EGRESO').map(m=>({...m,id_consumo_tarjeta:m.id_movimiento,id_tarjeta:'QA-CARD',tarjeta_nombre:'Visa QA',tipo_consumo:'COMUN'}))};
- await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);},tcData);
- await page.click('#tc-categories-legend [aria-label="Filtrar: Vivienda"]');
+ await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);},tcData);
+ await click('#tc-categories-legend [aria-label="Filtrar: Vivienda"]');
  assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][0],100);
  assert.ok(!(await page.$eval('#tc-consumos-list',el=>el.textContent)).includes('COMIDA-OCT'));
  await canvasClick('tc-categories-donut-canvas',1,0,'element',true);
  assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][0],150,'Ctrl donut adds another category');
- await page.click('#vista-tarjetas .chart-filter-status button:last-child');
- await page.click('#tab-btn-cc');
+ await click('#vista-tarjetas .chart-filter-status button:last-child');
+
+ const futureTC={...tcData.consumos[0],id_consumo_tarjeta:'FUTURE-NOV',descripcion:'VIVIENDA-NOV',fecha:'2026-11-05',importe:200};
+ await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._renderProyecciones({consumos:data});},[...tcData.consumos,futureTC]);
+ await canvasClick('tc-moneyflow-canvas',1,0);
+ assert.ok((await page.$eval('#tc-consumos-list',el=>el.textContent)).includes('VIVIENDA-NOV'));
+ assert.ok(!(await page.$eval('#tc-consumos-list',el=>el.textContent)).includes('VIVIENDA-OCT'));
+ assert.equal((await readChart('tc-categories-donut-canvas')).datasets[0][0],200,'future bar cascades to the same future detail in donut');
+ await click('#vista-tarjetas .chart-filter-status button:last-child');
+ await click('#pill-usd');await page.waitForNetworkIdle();
+ const usdTC={...tcData,consumos:[...tcData.consumos,{...futureTC,id_consumo_tarjeta:'USD-NATIVE',fecha:'2026-10-05',moneda:'USD',importe:25}]};
+ await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);mod._renderProyecciones({consumos:data.consumos});},usdTC);
+ assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][0],25,'USD forecast does not convert or sum pesos');
+ assert.ok((await page.$eval('#tc-donut-center-val',el=>el.textContent)).includes('25,00'));
+ await click('#pill-ars');await page.waitForNetworkIdle();
+ await click('#tab-btn-cc');
  const ccData={success:true,kpis:{},consumos:tcData.consumos.map(m=>({...m,id_consumo_cc:m.id_movimiento,importe_total:m.importe,pagador:'YO',mi_parte:m.importe/2}))};
- await page.evaluate(async data=>{const mod=await App.Modules.cc.load();mod._render(data);},ccData);
- await page.click('#cc-categories-legend [aria-label="Filtrar: Vivienda"]');
+ await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.cc.load();mod._render(data);},ccData);
+ await click('#cc-categories-legend [aria-label="Filtrar: Vivienda"]');
  assert.equal((await readChart('cc-moneyflow-canvas')).datasets[0].at(-1),100);
  assert.ok(!(await page.$eval('#cc-consumos-list',el=>el.textContent)).includes('COMIDA-OCT'));
- await page.click('#vista-cc .chart-filter-status button:last-child');
+ await click('#vista-cc .chart-filter-status button:last-child');
 
- await page.click('#tab-btn-ahorro');
+ await click('#tab-btn-ahorro');
  const savings={success:true,kpis:{arsTotal:150,usdTotal:0,consolidadoArs:150},subcuentas:[],transferencias:current.filter(m=>m.tipo_mov==='EGRESO').map(m=>({...m,id_transferencia:m.id_movimiento,tipo_mov:'DEPOSITO',subcuenta_nombre:m.categoria_nombre}))};
- await page.evaluate(async data=>{const mod=await App.Modules.ahorro.load();mod._render(data);},savings);
- await page.click('#aho-categories-legend [aria-label="Filtrar: Vivienda"]');
+ await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.ahorro.load();mod._render(data);},savings);
+ await click('#aho-categories-legend [aria-label="Filtrar: Vivienda"]');
  assert.equal((await readChart('aho-moneyflow-canvas')).datasets[0].at(-1),100);
  assert.ok(!(await page.$eval('#aho-movimientos-list',el=>el.textContent)).includes('COMIDA-OCT'));
- await page.keyboard.down('Control');await page.click('#aho-categories-legend [aria-label="Filtrar: Comida"]');await page.keyboard.up('Control');
+ await page.keyboard.down('Control');await click('#aho-categories-legend [aria-label="Filtrar: Comida"]');await page.keyboard.up('Control');
  assert.equal((await readChart('aho-moneyflow-canvas')).datasets[0].at(-1),150);
- await page.click('#vista-ahorro .chart-filter-status button:last-child');
- await page.click('#tab-btn-inversiones');
+ await click('#vista-ahorro .chart-filter-status button:last-child');
+ await click('#tab-btn-inversiones');
  const investment={success:true,kpis:{valorActual:150,costoTotal:150,gananciaTotal:0,rendimientoPorc:0},portfolio:[{id_operacion:'BTC-OP',ticker:'BTC',fecha:'2026-10-05',tipo_op:'COMPRA',cantidad:1,precio:100},{id_operacion:'AAPL-OP',ticker:'AAPL',fecha:'2026-10-05',tipo_op:'COMPRA',cantidad:1,precio:50}],tenencias:[{ticker:'BTC',moneda:'ARS',cantidad:1,precioProm:100,costoTotalArs:100,valorActualArs:100,gananciaArs:0,rendPct:0},{ticker:'AAPL',moneda:'ARS',cantidad:1,precioProm:50,costoTotalArs:50,valorActualArs:50,gananciaArs:0,rendPct:0}]};
- await page.evaluate(async data=>{const mod=await App.Modules.inversiones.load();mod._render(data);},investment);
- await page.click('#inv-categories-legend [aria-label="Filtrar: Criptomonedas"]');
+ await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.inversiones.load();mod._render(data);},investment);
+ await click('#inv-categories-legend [aria-label="Filtrar: Criptomonedas"]');
  assert.equal((await readChart('inv-moneyflow-canvas')).datasets[0].at(-1),100);
  assert.ok(!(await page.$eval('#inv-operaciones-list',el=>el.textContent)).includes('AAPL'));
- await page.keyboard.down('Control');await page.click('#inv-categories-legend [aria-label="Filtrar: CEDEARs"]');await page.keyboard.up('Control');
+ await page.keyboard.down('Control');await click('#inv-categories-legend [aria-label="Filtrar: CEDEARs"]');await page.keyboard.up('Control');
  assert.equal((await readChart('inv-moneyflow-canvas')).datasets[0].at(-1),150);
- await page.click('#vista-inversiones .chart-filter-status button:last-child');
+ await click('#vista-inversiones .chart-filter-status button:last-child');
  await page.screenshot({path:'.audit.local/ux-crossfilters.png',fullPage:true});
  // Row interaction, one installment badge, grouping, and manual payment without opening detail.
- await page.click('#nav-btn-dashboard');
+ await click('#nav-btn-dashboard');
  const manual=movement('MANUAL','Vivienda','2026-10',100);
  manual.descripcion='Alquiler (Cuota 2/3)';manual.cuota_actual=2;manual.cuota_total=3;manual.medio_pago='Transferencia';
  const cardMovement={...movement('CARD-LINK','Comida','2026-10',50),id_consumo_tarjeta_origen:'PURCHASE',medio_pago:'Tarjeta de Crédito'};
  const operationData={...crossData,movimientos:[manual,cardMovement,current[2]],movimientosHistoricos:[manual,cardMovement,current[2]]};
  fixtures.getDashboardData=operationData;
- await page.evaluate(async data=>{const mod=await App.Modules.dashboard.load();await mod.cargar();mod._render(data);},operationData);
+ await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.dashboard.load();await mod.cargar();mod._render(data);},operationData);
  assert.equal(await page.$('#tab-btn-movimientos'),null);
  assert.equal(await page.$eval('#dash-mov-list [data-id="MANUAL"] .dh-row-desc',el=>el.textContent),'Alquiler');
  assert.equal(await page.$eval('#dash-mov-list [data-id="MANUAL"] .operation-badge',el=>el.textContent),'Cuota 2/3');
@@ -303,16 +332,16 @@ try {
  assert.equal(await page.$$eval('#dash-mov-list [data-cat-group="Gastos"] [data-cat-group="Vivienda"]',els=>els.length),1);
  assert.equal(await page.$$eval('.vista-container.active .dh-row-btn',els=>els.length),0);
  assert.equal(await page.$$eval('#dash-mov-list [data-id="CARD-LINK"] button[data-toggle-pago]',els=>els.length),0);
- await page.click('#dash-mov-list [data-id="MANUAL"] [data-toggle-pago]');
+ await click('#dash-mov-list [data-id="MANUAL"] [data-toggle-pago]');
  await page.waitForFunction(()=>document.querySelector('#dash-mov-list [data-id="MANUAL"] [data-toggle-pago]')?.textContent==='Pagado');
  assert.equal(await page.$('.modal-open'),null,'payment click does not open detail');
- await page.click('#dash-mov-list [data-id="MANUAL"] [data-toggle-pago]');
+ await click('#dash-mov-list [data-id="MANUAL"] [data-toggle-pago]');
  await page.waitForFunction(()=>document.querySelector('#dash-mov-list [data-id="MANUAL"] [data-toggle-pago]')?.textContent==='Pendiente');
  assert.deepEqual(paymentRequests.map(r=>[r.id,r.pagado]),[['MANUAL',true],['MANUAL',false]]);
  await page.focus('#dash-mov-list [data-id="MANUAL"]');await page.keyboard.press('Enter');
  await page.waitForSelector('#modal-dash-mov-detail.modal-open');
  assert.ok((await page.$eval('#modal-dash-mov-detail',el=>el.textContent)).includes('Cuota 2/3'));
- await page.click('#modal-dash-mov-detail .modal-x');
+ await click('#modal-dash-mov-detail .modal-x');
  await page.screenshot({path:'.audit.local/ux-summary-1440.png',fullPage:true});
  for(const width of [1024,768,390]) {
   await page.setViewport({width,height:960});
@@ -327,19 +356,19 @@ try {
  }
  await page.setViewport({width:1440,height:960});
  await openNavigation(1440);
- await page.click('#tab-btn-tarjetas');
- await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);},{...tcData,consumos:tcData.consumos.map((r,i)=>({...r,descripcion:i===0?'Compra (3/3)':r.descripcion,cuota_actual:i===0?3:null,cuota_total:i===0?3:null}))});
+ await click('#tab-btn-tarjetas');
+ await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);},{...tcData,consumos:tcData.consumos.map((r,i)=>({...r,descripcion:i===0?'Compra (3/3)':r.descripcion,cuota_actual:i===0?3:null,cuota_total:i===0?3:null}))});
  assert.equal(await page.$$eval('#tc-consumos-list button[data-toggle-pago-tc]',els=>els.length),0);
  assert.equal(await page.$$eval('#tc-consumos-list .tc-category-group',els=>els.length),2);
  assert.equal(await page.$eval('#tc-consumos-list [data-id="VIVIENDA-OCT"] .dh-row-desc',el=>el.textContent),'Compra');
  assert.equal(await page.$eval('#tc-consumos-list [data-id="VIVIENDA-OCT"] .operation-badge',el=>el.textContent),'Última cuota');
- await page.click('#tc-consumos-list [data-id="VIVIENDA-OCT"]');await page.waitForSelector('#modal-tc-detail.modal-open');await page.click('#modal-tc-detail .modal-x');
- await page.click('#tab-btn-cc');await page.evaluate(async data=>{const mod=await App.Modules.cc.load();mod._render(data);},ccData);
- await page.click('#cc-consumos-list .dh-drill-row');await page.waitForSelector('.modal-open');await page.click('.modal-open .modal-x');
- await page.click('#tab-btn-ahorro');await page.evaluate(async data=>{const mod=await App.Modules.ahorro.load();mod._render(data);},{...savings,transferencias:savings.transferencias.map(r=>({...r,id_ahorro:r.id_transferencia}))});
- await page.click('#aho-movimientos-list .dh-drill-row');await page.waitForSelector('#modal-aho-detalle.modal-open');await page.click('.modal-open .modal-x');
- await page.click('#tab-btn-inversiones');await page.evaluate(async data=>{const mod=await App.Modules.inversiones.load();mod._render(data);},investment);
- await page.click('#inv-operaciones-list .dh-drill-row');await page.waitForSelector('#modal-inv-detalle.modal-open');await page.click('.modal-open .modal-x');
+ await click('#tc-consumos-list [data-id="VIVIENDA-OCT"]');await page.waitForSelector('#modal-tc-detail.modal-open');await click('#modal-tc-detail .modal-x');
+ await click('#tab-btn-cc');await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.cc.load();mod._render(data);},ccData);
+ await click('#cc-consumos-list .dh-drill-row');await page.waitForSelector('.modal-open');await click('.modal-open .modal-x');
+ await click('#tab-btn-ahorro');await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.ahorro.load();mod._render(data);},{...savings,transferencias:savings.transferencias.map(r=>({...r,id_ahorro:r.id_transferencia}))});
+ await click('#aho-movimientos-list .dh-drill-row');await page.waitForSelector('#modal-aho-detalle.modal-open');await click('.modal-open .modal-x');
+ await click('#tab-btn-inversiones');await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.inversiones.load();mod._render(data);},investment);
+ await click('#inv-operaciones-list .dh-drill-row');await page.waitForSelector('#modal-inv-detalle.modal-open');await click('.modal-open .modal-x');
  // Shared layout, bounded scrolling and aligned hierarchical amounts with a long ledger.
  const many=Array.from({length:40},(_,i)=>({...manual,id_movimiento:'LONG-'+i,descripcion:'Movimiento '+i,cuota_actual:null,cuota_total:null}));
  const longData={...operationData,movimientos:[current[2],...many],movimientosHistoricos:[current[2],...many]};
@@ -350,7 +379,7 @@ try {
   ['tab-btn-ahorro','ahorro','aho-widget-movimientos',savings],
   ['tab-btn-inversiones','inversiones','inv-widget-operaciones',investment]
  ]) {
-  await page.click('#'+nav);await page.evaluate(async({name,data})=>{const mod=await App.Modules[name].load();mod._render(data);},{name,data});
+  await click('#'+nav);await page.evaluate(async({name,data})=>{const mod=await App.Modules[name].load();mod._render(data);},{name,data});
   await page.waitForFunction(mainId=>{
    const main=document.getElementById(mainId),charts=main.closest('.ux-analytics-layout').querySelector('.ux-analytics-charts');
    return Math.abs(main.getBoundingClientRect().height-charts.getBoundingClientRect().height)<2;
@@ -361,7 +390,7 @@ try {
    return {left:a.left< b.left, title:getComputedStyle(title).fontSize,family:getComputedStyle(title).fontFamily};
   });assert.ok(style.left);assert.equal(style.title,'16px');assert.ok(style.family.includes('Inter'));
  }
- await page.click('#nav-btn-dashboard');await page.evaluate(async data=>{const mod=await App.Modules.dashboard.load();mod._render(data);},longData);
+ await click('#nav-btn-dashboard');await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.dashboard.load();mod._render(data);},longData);
  await page.waitForFunction(()=>document.getElementById('dash-mov-list').scrollHeight>document.getElementById('dash-mov-list').clientHeight);
  const edges=await page.$eval('#dash-mov-list',el=>{
   const master=el.querySelector('[data-cat-group="Gastos"] > .fca-header .fca-subtotal').getBoundingClientRect().right;
@@ -377,6 +406,42 @@ try {
  await page.waitForFunction(()=>document.getElementById('dash-widget-movimientos').style.height==='');
  await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+2);
  await page.screenshot({path:'.audit.local/ux-standard-mobile.png'});
+
+ // Plan through its real modal: repeat budgets across years, keep scenarios separate.
+ await page.setViewport({width:1440,height:960});await openNavigation(1440);
+ await click('#nav-btn-dashboard');await page.waitForNetworkIdle();
+ await page.waitForSelector('.planning-metrics');
+ await page.evaluate(()=>{window._appCategorias=[{id_categoria:'FOOD',nombre:'Alimentos',tipo_mov:'EGRESO'}];});
+ await click('.planning-edit');await page.waitForSelector('#modal-financial-plan.modal-open');
+ await page.$eval('#modal-financial-plan input[name=income]',el=>el.value='1000');
+ await page.$eval('#modal-financial-plan input[name=reserve]',el=>el.value='100');
+ await page.select('#modal-financial-plan select[name=repeat]','12');
+ await click('#modal-financial-plan .planning-add-budget');
+ await page.$eval('#modal-financial-plan [data-budget-row] input',el=>el.value='400');
+ await click('#modal-financial-plan .planning-add-scenario');
+ await page.type('#modal-financial-plan [data-scenario-row] input[type=text]','Compra simulada');
+ await page.$eval('#modal-financial-plan [data-scenario-row] input[type=number]',el=>el.value='50');
+ await click('#modal-financial-plan .modal-confirm');
+ await page.waitForFunction(()=>!document.querySelector('#modal-financial-plan.modal-open'));
+ await page.waitForFunction(()=>document.querySelector('.planning-metrics')?.textContent.includes('600,00'));
+ assert.equal(planRequests.at(-1).plan.budgets[0].amount,400);assert.equal(planRequests.at(-1).plan.scenarios[0].amount,50);
+ await page.select('.planning-horizon','12');await click('.planning-results summary');
+ await page.waitForSelector('.planning-table tbody tr');
+ assert.equal(await page.$$eval('.planning-table tbody tr',els=>els.length),12);
+ assert.ok((await page.$eval('.planning-table tbody',el=>el.textContent)).includes('450,00'));
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-financial-plan')).opacity==='0');
+ await page.screenshot({path:'.audit.local/planning-desktop.png'});
+ await page.select('.planning-scope','ALL');await page.waitForNetworkIdle();
+ assert.equal(await page.$eval('.planning-edit',el=>el.disabled),true);
+ await page.select('.planning-scope','QA');await page.waitForNetworkIdle();
+ await page.setViewport({width:390,height:844});await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+ await page.$eval('.planning-panel',el=>el.scrollIntoView({block:'start'}));
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);
+ await click('.planning-edit');await page.waitForSelector('#modal-financial-plan.modal-open');
+ assert.equal(await page.$eval('#modal-financial-plan input[name=income]',el=>el.value),'1000','plan survives reload from its API');
+ assert.ok(await page.$eval('#modal-financial-plan .modal-dialog',el=>el.getBoundingClientRect().right<=innerWidth));
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-financial-plan')).opacity==='1');
+ await page.screenshot({path:'.audit.local/planning-mobile.png'});await page.keyboard.press('Escape');
  await page.evaluate(()=>window.toggleAppTheme());
  assert.equal(await page.$eval('html',el=>el.dataset.theme),'dark');
  assert.deepEqual(errors,[]);

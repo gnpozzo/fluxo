@@ -1,9 +1,11 @@
 import { operationInfo, canTogglePayment, isCardPurchase } from '../../shared/operation.js';
+import { certainty } from '../../shared/financial-model.js';
 
 export { operationInfo };
 
 export function operationBadge(row) {
-  const { label } = operationInfo(row);
+  const info = operationInfo(row);
+  const label = certainty(row) === 'ESTIMATED' ? info.label + ' · estimado' : info.label;
   return `<span class="badge operation-badge ${label === 'Última cuota' ? 'operation-last' : ''}">${App.Utils.escapeHtml(label)}</span>`;
 }
 

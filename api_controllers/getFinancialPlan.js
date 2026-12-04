@@ -1,0 +1,43 @@
+import { normalizeInvestmentAmounts } from '../api_lib/financial-read.js';
+import { getSupabaseClient } from '../api_lib/supabase.js';
+import { readAll } from '../api_lib/read-all.js';
+import { planMonth, rollingMonths } from '../shared/financial-model.js';
+import { monthBounds } from '../shared/finance.js';
+
+export default async function handler(req,res) {
+  if(req.method!=='POST') return res.status(405).json({success:false,error:'Method Not Allowed'});
+  try {
+    const db=getSupabaseClient(req), userId=req.user?.id;
+    if(!userId) return res.status(401).json({success:false,error:'No autenticado'});
+    const body=req.body?.args?.[0] || req.body || {};
+    const {cuenta,mes,moneda='ARS'}=body;
+    if(!['ARS','USD'].includes(moneda)) return res.status(400).json({success:false,error:'Moneda inválida'});
+    const months=rollingMonths(mes);
+    const {data:accounts,error}=await db.from('cuentas_principales').select('id_cuenta_principal,nombre').eq('user_id',userId).eq('activa',true);
+    if(error) throw error;
+    const selected=accounts.filter(a=>cuenta==='ALL' || a.id_cuenta_principal===cuenta);
+    if(!selected.length) return res.status(403).json({success:false,error:'Ámbito no disponible'});
+    const [{data:profile,error:profileError},{data:logs,error:logError}]=await Promise.all([
+      db.from('perfiles_usuario').select('preferencias').eq('id',userId).maybeSingle(),
+      db.from('logs').select('contexto').eq('funcion','ESTADO_PAGOS').eq('mensaje',userId).order('id',{ascending:false}).limit(1)
+    ]);
+    if(profileError || logError) throw profileError || logError;
+    const plans=profile?.preferencias?.financial_plans || {};
+    const rows=await readAll(()=>db.from('movimientos').select('*, categorias(nombre)').eq('user_id',userId).in('id_cuenta_principal',selected.map(a=>a.id_cuenta_principal)).eq('moneda',moneda).gte('fecha',mes+'-01').lte('fecha',monthBounds(months.at(-1))[1]).order('fecha').order('id_movimiento'));
+    await normalizeInvestmentAmounts(db,rows,userId);
+    const state=logs?.[0]?.contexto || {};
+    rows.forEach(r=>{r.pagado=!!state[r.id_movimiento]?.pagado;});
+    const byAccount=selected.map(account=>({...account,months:months.map(month=>{
+      const plan=plans[`${account.id_cuenta_principal}:${moneda}:${month}`] || {};
+      return {mes:month,plan,...planMonth(rows.filter(r=>r.id_cuenta_principal===account.id_cuenta_principal && r.fecha.slice(0,7)===month),plan,moneda)};
+    })}));
+    const totals=months.map((month,index)=>{
+      const items=byAccount.map(a=>a.months[index]);
+      const total={mes:month};
+      for(const key of ['ingresos','egresos','comprometido','estimado','presupuestado','ingresosPrevistos','reservaPrevista','escenarios','resultadoPrevisto','margenPlanificado','margenEscenario','egresosPendientes']) total[key]=Math.round(items.reduce((n,r)=>n+r[key],0)*100)/100;
+      return total;
+    });
+    return res.status(200).json({success:true,cuenta,mes,moneda,accounts:byAccount,months:totals,
+      cobertura:'Incluye solo operaciones y presupuestos cargados. El margen es presupuestario; no es saldo bancario. Los escenarios no modifican gastos reales.'});
+  } catch(error) {return res.status(error.status||500).json({success:false,error:error.status?error.message:'No se pudo consultar la planificación.'});}
+}

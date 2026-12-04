@@ -1,3 +1,4 @@
+import { readSetting, saveSetting } from './FinancialSettings.js';
 import DOMPurify from 'dompurify';
 'use strict';
 /* ============================================================
@@ -420,10 +421,8 @@ export class GeminiChatController {
         const fecha = metaData.fechaLimite || null;
 
         const objMeta = { titulo, montoObjetivo: monto, fechaLimite: fecha };
-        localStorage.setItem('fluxo_meta_ahorro:' + (App.Auth?.user?.id || 'anonymous'), JSON.stringify(objMeta));
-        if (window.App?.Events) {
-          window.App.Events.emit('meta:updated', objMeta);
-        }
+        const saveobjMeta = '<button type="button" class="btn btn-primary btn-sm gemini-save-setting" data-setting="meta_ahorro" data-account="'+App.Utils.escapeHtml(App.Store.cuenta)+'" data-currency="'+App.Utils.escapeHtml(App.Store.globalCurrency||'ARS')+'" data-value="'+App.Utils.escapeHtml(JSON.stringify(objMeta))+'">Guardar en este ámbito</button>';
+
 
         const fechaLabel = fecha ? `Vence: ${fecha.split('-').reverse().join('/')}` : 'Objetivo definitivo';
         metaActionHtml = `
@@ -431,12 +430,13 @@ export class GeminiChatController {
             <div style="display:flex; align-items:center; gap:10px;">
               <span style="font-size:1.4rem;">🎯</span>
               <div>
-                <strong style="display:block; color:var(--texto); font-size:0.9rem;">Objetivo Actualizado en Dashboard</strong>
+                <strong style="display:block; color:var(--texto); font-size:0.9rem;">Propuesta de objetivo</strong>
                 <span style="font-size:0.78rem; color:var(--texto-2);">${App.Utils.escapeHtml(titulo)} • Meta: <strong>${App.Utils.formatearMoneda(monto)}</strong> • ${fechaLabel}</span>
               </div>
             </div>
           </div>
         `;
+        metaActionHtml += saveobjMeta;
         cleanText = cleanText.replace(metaActionMatch[0], '').trim();
       } catch (err) {
         console.warn('[FluxoAI] Error parsing ACCION_DEFINIR_META:', err);
@@ -453,22 +453,21 @@ export class GeminiChatController {
         const topeMonto = topeData.topeMonto ? Number(topeData.topeMonto) : null;
 
         const objTope = { topePorcentaje: topePct, topeMonto };
-        localStorage.setItem('fluxo_tope_tc:' + (App.Auth?.user?.id || 'anonymous'), JSON.stringify(objTope));
-        if (window.App?.Events) {
-          window.App.Events.emit('tope_tc:updated', objTope);
-        }
+        const saveobjTope = '<button type="button" class="btn btn-primary btn-sm gemini-save-setting" data-setting="tope_tc" data-account="'+App.Utils.escapeHtml(App.Store.cuenta)+'" data-currency="'+App.Utils.escapeHtml(App.Store.globalCurrency||'ARS')+'" data-value="'+App.Utils.escapeHtml(JSON.stringify(objTope))+'">Guardar en este ámbito</button>';
+
 
         topeActionHtml = `
           <div class="gemini-meta-card" style="margin-top:14px; padding:12px 14px; background:linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(59, 130, 246, 0.05) 100%); border:1.5px solid rgba(16, 185, 129, 0.3); border-radius:12px;">
             <div style="display:flex; align-items:center; gap:10px;">
               <span style="font-size:1.4rem;">💳</span>
               <div>
-                <strong style="display:block; color:var(--texto); font-size:0.9rem;">Tope de Tarjeta de Crédito Actualizado</strong>
+                <strong style="display:block; color:var(--texto); font-size:0.9rem;">Propuesta de límite personal</strong>
                 <span style="font-size:0.78rem; color:var(--texto-2);">Límite fijado: <strong>${topePct}%</strong> de tus ingresos mensuales</span>
               </div>
             </div>
           </div>
         `;
+        topeActionHtml += saveobjTope;
         cleanText = cleanText.replace(topeActionMatch[0], '').trim();
       } catch (err) {
         console.warn('[FluxoAI] Error parsing ACCION_DEFINIR_TOPE_TC:', err);
@@ -562,7 +561,7 @@ export class GeminiChatController {
               font-weight:500;
               transition:all .15s ease;
               box-shadow:var(--sombra-sm);
-            " onmouseover="this.style.borderColor='var(--primary)';this.style.background='var(--primary-tint)'" onmouseout="this.style.borderColor='var(--borde)';this.style.background='var(--superficie)'">
+            ">
               ${opt}
             </button>
           `).join('')}
@@ -679,9 +678,9 @@ export class GeminiChatController {
       let metaStorage = null;
       let topeStorage = null;
       try {
-        const sM = localStorage.getItem('fluxo_meta_ahorro:' + (App.Auth?.user?.id || 'anonymous'));
+        const sM = JSON.stringify(readSetting('meta_ahorro'));
         if (sM) metaStorage = JSON.parse(sM);
-        const sT = localStorage.getItem('fluxo_tope_tc:' + (App.Auth?.user?.id || 'anonymous'));
+        const sT = JSON.stringify(readSetting('tope_tc'));
         if (sT) topeStorage = JSON.parse(sT);
       } catch (_) {}
 
@@ -769,6 +768,12 @@ export class GeminiChatController {
     if (sender === 'gemini') {
       msgEl.innerHTML = DOMPurify.sanitize(fileSnippet + this.#formatMarkdown(text, highlightQuery));
 
+      msgEl.querySelectorAll('.gemini-save-setting').forEach(btn=>btn.addEventListener('click',async()=>{
+        if(btn.dataset.account!==App.Store.cuenta || btn.dataset.currency!==(App.Store.globalCurrency||'ARS')) {App.Toast.warning('Volvé al ámbito y moneda de la propuesta para guardarla.');return;}
+        btn.disabled=true;
+        try {const name=btn.dataset.setting;if(!['meta_ahorro','tope_tc'].includes(name))throw new Error('Preferencia inválida');const value=JSON.parse(btn.dataset.value);await saveSetting(name,value);App.Events.emit(name==='meta_ahorro'?'meta:updated':'tope_tc:updated',value);btn.textContent='Guardado';}
+        catch(error){btn.disabled=false;App.Toast.error(error.message);}
+      }));
       // Vincular eventos a los botones de opción interactiva
       msgEl.querySelectorAll('.gemini-option-choice-btn').forEach(btn => {
         btn.addEventListener('click', () => {

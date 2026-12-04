@@ -60,7 +60,7 @@ export default async function handler(req, res) {
       id_categoria: ID_CATEGORIA_INVERSION,
       tipo_mov: tipo_mov_principal,
       descripcion: desc_principal,
-      importe: importe_total_ars,
+      importe: cantidad * precio,
       medio_pago: 'Broker',
       id_transfer_inversion: idInversion,
       moneda: moneda

@@ -388,7 +388,7 @@ export class InversionesModule extends BaseModule {
         const arrow = (m.change || 0) >= 0 ? '▲' : '▼';
         const pct = m.change != null ? m.change.toFixed(2) : '0.00';
         const priceStr = m.price != null ? new Intl.NumberFormat('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}).format(m.price) : '—';
-        html += `<div data-inv-symbol="${App.Utils.escapeHtml(m.name)}" data-inv-name="${App.Utils.escapeHtml(m.name)}" data-inv-price="${priceStr}" data-inv-tipo="Mundo" title="Clic para consultar con FluxoAI" style="padding:12px 14px;border:1px solid var(--borde);border-radius:var(--r);background:var(--superficie);box-shadow:var(--sombra-sm);cursor:pointer;transition:transform .15s ease;" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
+        html += `<div data-inv-symbol="${App.Utils.escapeHtml(m.name)}" data-inv-name="${App.Utils.escapeHtml(m.name)}" data-inv-price="${priceStr}" data-inv-tipo="Mundo" title="Clic para consultar con FluxoAI" style="padding:12px 14px;border:1px solid var(--borde);border-radius:var(--r);background:var(--superficie);box-shadow:var(--sombra-sm);cursor:pointer;transition:transform .15s ease;">
           <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
             <span style="font-size:1.1rem;">${m.icon || ''}</span>
             <span style="font-weight:600;font-size:0.82rem;color:var(--texto-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${App.Utils.escapeHtml(m.name)}</span>
@@ -437,7 +437,7 @@ export class InversionesModule extends BaseModule {
       const accent = tipo === 'BONCAP' ? 'var(--amarillo-text)' : 'var(--primary)';
       const priceStr = l.price ? Number(l.price).toLocaleString('es-AR', {minimumFractionDigits:2, maximumFractionDigits:2}) : '—';
       const sym = App.Utils.escapeHtml(l.symbol || '');
-      html += `<div data-inv-symbol="${sym}" data-inv-name="${tipo} ${sym}" data-inv-price="$ ${priceStr}" data-inv-tipo="${tipo}" title="Clic para consultar ${sym} con FluxoAI" style="padding:14px 16px;border:1px solid var(--borde);border-radius:var(--r);background:var(--superficie);border-left:3px solid ${accent};cursor:pointer;transition:transform .15s ease;" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
+      html += `<div data-inv-symbol="${sym}" data-inv-name="${tipo} ${sym}" data-inv-price="$ ${priceStr}" data-inv-tipo="${tipo}" title="Clic para consultar ${sym} con FluxoAI" style="padding:14px 16px;border:1px solid var(--borde);border-radius:var(--r);background:var(--superficie);border-left:3px solid ${accent};cursor:pointer;transition:transform .15s ease;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <span style="font-weight:700;font-size:0.95rem;color:var(--texto);">${sym}</span>
           <span style="font-size:0.65rem;font-weight:600;padding:2px 6px;border-radius:4px;background:${accent}22;color:${accent};">${tipo}</span>

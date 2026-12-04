@@ -1,3 +1,5 @@
+import getFinancialPlan from '../api_controllers/getFinancialPlan.js';
+import admin_saveFinancialPlan from '../api_controllers/admin_saveFinancialPlan.js';
 import createMovimientosBatch from '../api_controllers/createMovimientosBatch.js';
 import admin_deleteAhorroSubcuenta from '../api_controllers/admin_deleteAhorroSubcuenta.js';
 import admin_deleteCategoria from '../api_controllers/admin_deleteCategoria.js';
@@ -60,6 +62,8 @@ async function dispatch(req, res) {
     const endpoint = req.query?.endpoint || req.url.split('?')[0].split('/').pop();
     
     switch(endpoint) {
+      case 'getFinancialPlan': return await getFinancialPlan(req,res);
+      case 'admin_saveFinancialPlan': return await admin_saveFinancialPlan(req,res);
       case 'admin_deleteAhorroSubcuenta': return await admin_deleteAhorroSubcuenta(req, res);
       case 'admin_deleteCategoria': return await admin_deleteCategoria(req, res);
       case 'admin_deleteCtaCorrienteUsuario': return await admin_deleteCtaCorrienteUsuario(req, res);

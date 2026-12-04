@@ -1,3 +1,5 @@
+import { financialKind, evolution, rollingMonths } from '../shared/financial-model.js';
+import { readAll } from '../api_lib/read-all.js';
 import { botContext, botWrite, scopedBotClient } from '../api_lib/bot-context.js';
 import { getPool } from '../api_lib/transaction.js';
 import { createClient } from '@supabase/supabase-js';
@@ -1355,60 +1357,19 @@ ${JSON.stringify((movs || []).map(m => ({ fecha: m.fecha, desc: m.descripcion, m
           consumos = cData || [];
         }
         
-        const totalTarjeta = (consumos || []).reduce((acc, c) => acc + Math.abs(Number(c.importe)), 0);
+        const totalTarjeta = Object.fromEntries(['ARS','USD'].map(currency=>[currency,(consumos||[]).filter(c=>(c.moneda||'ARS')===currency).reduce((n,c)=>n+Math.abs(Number(c.importe)),0)]));
         
         fetchedDataContext = `Consumos con tarjeta de crédito en el mes ${month}:
-- Total gastado en tarjetas: $${totalTarjeta}
-- Detalle de consumos en tarjeta: ${JSON.stringify(consumos.map(c => ({ tarjeta: c.tarjetas?.nombre, fecha: c.fecha, desc: c.descripcion, monto: c.importe, cuota: c.cuota_actual ? `${c.cuota_actual}/${c.cuota_total}` : '1/1' })))}`;
+- Totales separados por moneda: ${JSON.stringify(totalTarjeta)}
+- Detalle de consumos en tarjeta: ${JSON.stringify(consumos.map(c => ({ tarjeta: c.tarjetas?.nombre, fecha: c.fecha, desc: c.descripcion, monto: c.importe, moneda: c.moneda || 'ARS', cuota: c.cuota_actual ? `${c.cuota_actual}/${c.cuota_total}` : '1/1' })))}`;
         
       } else if (intent === 'proyeccion') {
-        const currentMonthStr = todayStr.substring(0, 7);
-        const parts = currentMonthStr.split('-');
-        const y = parseInt(parts[0], 10);
-        const m = parseInt(parts[1], 10);
-        
-        const endM = m + 4;
-        const endY = endM > 12 ? y + 1 : y;
-        const endMAdjusted = endM > 12 ? endM - 12 : endM;
-        const nextMonthLimitStr = `${endY}-${String(endMAdjusted).padStart(2, '0')}-01`;
-        
-        const accountId = payload.idCuenta || cuentas.find(c => c.es_predeterminada)?.id_cuenta_principal || cuentas[0]?.id_cuenta_principal;
-        
-        const { data: movs, error: mErr } = await supabase
-          .from('movimientos')
-          .select('importe, descripcion, fecha, categorias(nombre)')
-          .eq('id_cuenta_principal', accountId)
-          .eq('tipo_mov', 'EGRESO')
-          .gte('fecha', `${currentMonthStr}-01`)
-          .lt('fecha', nextMonthLimitStr);
-          
-        if (mErr) throw mErr;
-        
-        const { data: tarjetasRes, error: tErr } = await supabase
-          .from('tarjetas')
-          .select('id_tarjeta, nombre')
-          .eq('id_cuenta_principal', accountId);
-          
-        if (tErr) throw tErr;
-        
-        const tarjetaIds = (tarjetasRes || []).map(t => t.id_tarjeta);
-        let consumos = [];
-        if (tarjetaIds.length > 0) {
-          const { data: cData, error: cErr } = await supabase
-            .from('consumos_tc')
-            .select('*, tarjetas(nombre), categorias(nombre)')
-            .in('id_tarjeta', tarjetaIds)
-            .gte('fecha', `${currentMonthStr}-01`)
-            .lt('fecha', nextMonthLimitStr);
-            
-          if (cErr) throw cErr;
-          consumos = cData || [];
-        }
-        
-        fetchedDataContext = `Compromisos y egresos futuros proyectados desde ${currentMonthStr}-01 hasta antes de ${nextMonthLimitStr}:
-- Movimientos de Egreso agendados para próximos meses: ${JSON.stringify((movs || []).map(m => ({ fecha: m.fecha, desc: m.descripcion, monto: m.importe, cat: m.categorias?.nombre })))}
-- Cuotas y consumos con tarjeta agendados para próximos meses: ${JSON.stringify(consumos.map(c => ({ tarjeta: c.tarjetas?.nombre, fecha: c.fecha, desc: c.descripcion, monto: c.importe, cuota: c.cuota_actual ? `${c.cuota_actual}/${c.cuota_total}` : '1/1' })))}`;
-        
+        const currentMonthStr = payload.mes || todayStr.substring(0,7);
+        const months=rollingMonths(currentMonthStr);
+        const accountId=payload.idCuenta || cuentas.find(c=>c.es_predeterminada)?.id_cuenta_principal || cuentas[0]?.id_cuenta_principal;
+        if(!cuentas.some(c=>c.id_cuenta_principal===accountId)) throw new Error('Ámbito no disponible');
+        const movs=await readAll(()=>supabase.from('movimientos').select('*').eq('id_cuenta_principal',accountId).gte('fecha',currentMonthStr+'-01').lt('fecha',rollingMonths(currentMonthStr,13).at(-1)+'-01').order('fecha').order('id_movimiento'));
+        fetchedDataContext='Proyección de ingresos y consumos registrados, sin duplicar pagos de tarjetas ni considerar transferencias como ingresos. Recurrentes futuros son estimaciones; faltan gastos variables no presupuestados. No equivale a saldo bancario. ARS: '+JSON.stringify(evolution(movs,months,'ARS'))+' USD: '+JSON.stringify(evolution(movs,months,'USD'));
       } else if (intent === 'inversiones') {
         const accountId = payload.idCuenta || cuentas.find(c => c.es_predeterminada)?.id_cuenta_principal || cuentas[0]?.id_cuenta_principal;
         

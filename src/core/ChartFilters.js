@@ -1,3 +1,4 @@
+import { summarize } from '../../shared/financial-model.js';
 import Chart from 'chart.js/auto';
 import { chartFont } from './DesignSystem.js';
 Chart.defaults.font.family = chartFont.family;
@@ -109,8 +110,7 @@ export const movementDimensions = { categoria: row => row.categoria_nombre || 'G
 export function filteredEvolution(rows, buckets) {
   return (buckets || []).map(bucket => {
     const pool = (rows || []).filter(row => monthKey(row) === bucket.mes);
-    const ingresos = pool.filter(row => row.tipo_mov === 'INGRESO').reduce((sum, row) => sum + Math.abs(Number(row.importe || 0)), 0);
-    const egresos = pool.filter(row => row.tipo_mov === 'EGRESO' && !(row.is_pago_tc || row.id_categoria === 'CAT_PAGO_TC' || row.descripcion?.toLowerCase().startsWith('pago resumen:'))).reduce((sum, row) => sum + Math.abs(Number(row.importe || 0)), 0);
-    return {...bucket, ingresos, egresos, balance: ingresos - egresos};
+    const totals = summarize(pool, pool[0]?.moneda || 'ARS');
+    return {...bucket, ingresos: totals.ingresos, egresos: totals.egresos, balance: totals.resultado};
   });
 }

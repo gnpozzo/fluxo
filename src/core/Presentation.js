@@ -1,3 +1,4 @@
+import { mountPlanner } from './FinancialPlanner.js';
 // Presentation only: existing elements keep their IDs and operation listeners.
 import { mountAnalyticsLayout } from './AnalyticsLayout.js';
 import { normalizeTypography } from './DesignSystem.js';
@@ -81,6 +82,7 @@ export function enhanceView(root, moduleId) {
   root.classList.add('ux-view');
   mountAnalyticsLayout(root, moduleId);
   if (moduleId === 'dashboard') {
+    mountPlanner(root);
     const movements = root.querySelector('#dash-widget-movimientos');
     if (movements && !root.querySelector('#dash-btn-nuevo-movimiento')) {
       const create = document.createElement('button');

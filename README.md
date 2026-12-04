@@ -4,20 +4,28 @@ Fluxo organiza movimientos, tarjetas, gastos compartidos, ahorro e inversiones e
 
 ## Estado de esta versión
 
-Versión **6.6.0**, revisión UX/UI y responsive del 6 de octubre de 2026, posterior a `0fd0177`.
+Versión **6.7.0**, planificación personal/familiar y proyecciones del 4 de diciembre de 2026.
 
 - Corregidos aislamiento por usuario, referencias cruzadas y permisos/RPC de Supabase.
 - Escrituras web transaccionales, rollback e idempotencia; cuotas y pagos separados por moneda.
 - Eliminadas reparaciones automáticas al consultar datos y cotizaciones ficticias.
 - Caché y contexto de IA por usuario, HTML sanitizado y módulos cargados bajo demanda.
 - Migraciones **20261005192629** y **20261006120000** aplicadas a Supabase. La segunda agrega metadatos de cuotas y conserva descripciones/importes existentes.
-- 25 pruebas automatizadas y 28 verificaciones PostgreSQL aprobadas. Fixtures descartadas por rollback.
+- 31 pruebas automatizadas y 32 verificaciones PostgreSQL aprobadas. Fixtures descartadas por rollback.
 - 10 comprobaciones HTTP en producción aprobadas: autenticación, alta, replay, conflicto, consulta y borrado. Cuenta QA y registros eliminados.
 - Navegador: login, siete módulos y CSP; cinco secciones a 1440, 1024, 768 y 390 px; cinco formularios móviles; monedas y cálculo por porcentaje con API simulada.
-- Build correcto; JavaScript principal **156 kB**, antes 585 kB. Vendors y módulos se descargan por separado.
+- Build correcto; JavaScript principal **169 kB**, antes 585 kB. Vendors y módulos se descargan por separado.
 - `npm audit`: **0 vulnerabilidades reportadas**. CI configurado para sintaxis, pruebas, build y audit; los checks locales y el build Vercel de la versión anterior aprobaron; verificar los runs del commit actual al publicar.
 
 La conexión restringida, CRON_SECRET y SUPABASE_URL están configurados como secretos en Vercel para producción y previews. GitHub está integrado: main publica en https://fluxo-delta.vercel.app. Verificar READY y el commit desplegado después de cada push. El bot tiene configurado el vínculo numérico del usuario; recepción y conversación básica confirmadas por las capturas aportadas.
+
+## Planificación personal y familiar
+
+- En Resumen, Planificar mes guarda ingresos previstos, dinero reservado y presupuestos por categoría; los gastos registrados consumen ese presupuesto.
+- Simulaciones separadas del gasto real. Horizonte 3/6/12 meses, ámbito actual o consolidado de ámbitos propios, ARS/USD separados.
+- Resultado operativo sin duplicar pagos de tarjeta ni sumar transferencias como ingresos/consumo. La IA usa las mismas reglas.
+- Tarjetas proyecta vencimientos registrados; cuotas una sola vez y recurrentes futuros estimados, con filtros sobre el detalle completo. No inventa impuestos.
+- Metas y límites guardados por ámbito/moneda en servidor, recuperables en PC/celular. El margen del plan no representa saldo bancario disponible.
 
 ## Interfaz multiplataforma
 

@@ -1,3 +1,5 @@
+import { readSetting, saveSetting } from '../core/FinancialSettings.js';
+import { cardProjection } from '../../shared/financial-model.js';
 import { chartFont } from '../core/DesignSystem.js';
 import { operationInfo, operationBadge, paymentStatus } from '../core/OperationPresentation.js';
 import { ChartFilters, monthKey, movementDimensions, filteredEvolution } from '../core/ChartFilters.js';
@@ -42,6 +44,8 @@ export class TarjetasModule extends BaseModule {
   #chartInstance = null;
   #evolucionChartInstance = null;
   #proyeccionesData = [];
+  #projectionRows = null;
+  #projectionContext = null;
   #evolucionData = [];
   #currentView = 'mes';
   #moneyFlowPeriod = '6M';
@@ -104,8 +108,9 @@ export class TarjetasModule extends BaseModule {
         'api_getConsumosTC',
         [cuenta, fechaInicio, fechaFin],
         App.API.defaultTtl,
-        (freshData) => { if (freshData && freshData.success) this._render(freshData); }
+        (freshData) => { if (App.Store.cuenta===cuenta && App.Store.mes===mes && freshData?.success) this._render(freshData); }
       );
+      if(App.Store.cuenta!==cuenta || App.Store.mes!==mes) return;
       this._render(resp.data);
       App.Store.markModuloLoaded(this.moduleId);
 
@@ -114,8 +119,8 @@ export class TarjetasModule extends BaseModule {
         'api_getProyeccionTC',
         [cuenta, mes],
         App.API.defaultTtl,
-        (freshProy) => { if (freshProy && freshProy.success) this._renderProyecciones(freshProy); }
-      ).then(r => { if(r.data && r.data.success) this._renderProyecciones(r.data); });
+        (freshProy) => { if (App.Store.cuenta===cuenta && App.Store.mes===mes && freshProy?.success) this._renderProyecciones(freshProy); }
+      ).then(r => { if(App.Store.cuenta===cuenta && App.Store.mes===mes && r.data?.success) this._renderProyecciones(r.data); }).catch(e=>App.error('TarjetasModule','proyección',e.message));
 
     } catch (err) {
       App.error('TarjetasModule', 'cargar', 'Error', err);
@@ -224,7 +229,7 @@ export class TarjetasModule extends BaseModule {
 
     // Store filtered consumos for card selector filtering
     this.#allConsumos = filteredConsumos;
-    
+
     // Preserve selected card ID if it remains valid
     const validCard = this.#tarjetas.some(t => t.id_tarjeta === this.#selectedTcId);
     if (!validCard) {
@@ -244,6 +249,8 @@ export class TarjetasModule extends BaseModule {
 
   _renderProyecciones(data) {
      this.#proyeccionesData = data?.proyeccion || [];
+     this.#projectionRows = data?.consumos || null;
+     this.#projectionContext = [App.Store.cuenta, App.Store.mes].join(':');
      this.#renderMoneyFlowChart();
   }
 
@@ -256,7 +263,7 @@ export class TarjetasModule extends BaseModule {
     vista.innerHTML = `
       <!-- ═══ ROW 1: SCORECARDS FINSET (3 Columns) ═══ -->
       <div class="finset-kpi-grid" id="tc-scorecards-grid" style="margin-bottom: 24px;">
-        
+
         <!-- Card 1: Consumos Totales (ARS) -->
         <div class="finset-kpi-card" id="tc-card-kpi-ars">
           <div class="finset-kpi-header">
@@ -315,7 +322,7 @@ export class TarjetasModule extends BaseModule {
           </div>
           <div class="finset-kpi-footer">
             <span class="finset-kpi-subtext" id="tc-tope-kpi-sub">0% de ingresos consumido</span>
-            <span class="finset-trend-pill trend-up" id="tc-tope-status-pill"><span>Salud OK</span></span>
+            <span class="finset-trend-pill trend-up" id="tc-tope-status-pill"><span>Dentro del límite</span></span>
           </div>
         </div>
 
@@ -323,7 +330,7 @@ export class TarjetasModule extends BaseModule {
 
       <!-- ═══ ROW 2: ANALYTICS & INSIGHTS (Money Flow + Top Categorías) ═══ -->
       <div class="finset-grid-2col" style="margin-bottom: 24px;">
-        
+
         <!-- Left (60%): Evolución Mensual de Consumos -->
         <div class="finset-card" id="tc-widget-moneyflow">
           <div class="finset-card-header">
@@ -373,7 +380,7 @@ export class TarjetasModule extends BaseModule {
 
       <!-- ═══ ROW 3: OPERATIONS & DRILLDOWN (Consumos 60% + Mis Tarjetas 40%) ═══ -->
       <div class="finset-grid-2col" style="margin-bottom: 24px;">
-        
+
         <!-- Left (60%): Grilla de Consumos (Mismo ancho y estilo que Movimientos) -->
         <div class="finset-card" id="tc-widget-consumos">
           <!-- Header (Title & Summary + Primary Actions) -->
@@ -457,7 +464,7 @@ export class TarjetasModule extends BaseModule {
 
           <!-- 4 Tarjetas con el mismo formato que Módulos Financieros -->
           <div class="finset-modules-stack" style="margin-top: 10px;">
-            
+
             <!-- 1. Gastos Personales -->
             <div class="finset-submodule-card" id="tc-card-sub-personales">
               <div class="fsc-header">
@@ -1076,7 +1083,7 @@ export class TarjetasModule extends BaseModule {
       vista.addEventListener('click', (e) => {
         const btn = e.target.closest('button');
         if (!btn) return;
-        
+
         if (btn.id === 'tc-btn-nuevo' || btn.id === 'tc-btn-nuevo-inline') {
           this.#abrirModalAlta();
         } else if (btn.id === 'tc-btn-importar' || btn.id === 'tc-btn-importar-inline') {
@@ -1623,19 +1630,13 @@ export class TarjetasModule extends BaseModule {
   }
 
   #chartDimensions() {
-    return {categoria:c=>c.categoria_nombre || 'General', tarjeta:c=>c.tarjeta_nombre || this.#tarjetas.find(t=>t.id_tarjeta===c.id_tarjeta)?.nombre || 'Otras', mes:c=>{
-      const start = monthKey(c); const current = App.Store.mes;
-      const [y,m] = (start || current).split('-').map(Number);
-      if (c.tipo_consumo === 'RECURRENTE' || c.recur_group_id?.startsWith('REC_TC_')) {
-        return Array.from({length:12},(_,i)=>{const date=new Date(current+'-01T12:00:00Z');date.setUTCMonth(date.getUTCMonth()+i);return date.toISOString().slice(0,7);});
-      }
-      const count = c.tipo_consumo === 'CUOTAS' ? Math.max(1,Number(c.cuota_total||1)-Number(c.cuota_actual||1)+1) : 1;
-      return Array.from({length:count},(_,i)=>new Date(Date.UTC(y,m-1+i,1)).toISOString().slice(0,7));
-    }};
+    return {categoria:c=>c.categoria_nombre || 'General', tarjeta:c=>c.tarjeta_nombre || this.#tarjetas.find(t=>t.id_tarjeta===c.id_tarjeta)?.nombre || 'Otras', mes:monthKey};
   }
 
   #filterConsumos() {
-    let filtered = this.#cross.apply(this.#allConsumos, this.#chartDimensions());
+    const context=[App.Store.cuenta,App.Store.mes].join(':');
+    const source=this.#cross.has('mes') && this.#projectionContext===context && this.#projectionRows ? this.#projectionRows : this.#allConsumos;
+    let filtered = this.#cross.apply(source, this.#chartDimensions()).filter(c=>(c.moneda||'ARS')===(App.Store.globalCurrency||'ARS'));
     if (this.#selectedTcId) {
       filtered = filtered.filter(c => c.id_tarjeta === this.#selectedTcId);
     }
@@ -1728,7 +1729,7 @@ export class TarjetasModule extends BaseModule {
 
     const currentVal = this.#selectedCuentaId || '';
     const pool = (this.#allConsumos || []).filter(c => !this.#isTaxConsumo(c));
-    
+
     // Identificar cuentas imputadas en los consumos
     const cuentasMap = new Map();
     pool.forEach(c => {
@@ -1985,7 +1986,7 @@ export class TarjetasModule extends BaseModule {
       rowEl.addEventListener('click', (e) => {
         if (e.target.closest('.btn-toggle-pago')) return;
         const id = rowEl.dataset.id;
-        const row = this.#allConsumos.find(c => (c.id_consumo_tc || c.id_consumo_tarjeta) == id);
+        const row = (this.#cross.has('mes') && this.#projectionRows ? this.#projectionRows : this.#allConsumos).find(c => (c.id_consumo_tc || c.id_consumo_tarjeta) == id);
         if (row) this.#abrirModalDetalle(row);
       });
     });
@@ -2050,99 +2051,13 @@ export class TarjetasModule extends BaseModule {
     const currentMes = App.Store.mes || new Date().toISOString().substring(0, 7);
     const currentYear = currentMes.substring(0, 4);
 
-    let dataList = [];
-
-    // 1. Pool de consumos para la proyección mensual (filtrado por tarjeta y/o categorías)
-    let poolConsumos = this.#cross.apply(this.#allConsumos, this.#chartDimensions(), ['mes']).filter(c => !this.#isTaxConsumo(c) && c.moneda !== 'USD');
-    if (this.#selectedTcId) {
-      poolConsumos = poolConsumos.filter(c => c.id_tarjeta === this.#selectedTcId);
-    }
-    if (this.#selectedCategorias.size > 0) {
-      poolConsumos = poolConsumos.filter(c => this.#selectedCategorias.has(c.categoria_nombre || 'General'));
-    }
-
-    // 2. Construir lista de 12 meses
-    let months = [];
-    for (let i = 0; i < 12; i++) {
-      const d = new Date(currentMes + '-01T12:00:00Z');
-      d.setMonth(d.getMonth() + i);
-      months.push(d.toISOString().substring(0, 7));
-    }
-
-    // 3. Proyectar cuotas, recurrentes y consumos simples mes a mes correlativamente
-    const seenRecurInPool = new Set();
-    dataList = months.map((m, mIdx) => {
-      let monthTotal = 0;
-      seenRecurInPool.clear();
-
-      poolConsumos.forEach(c => {
-        const cMes = (c.fecha?.value || c.fecha || '').substring(0, 7);
-        const cuotaTot = Number(c.cuota_total || 1);
-        const cuotaAct = Number(c.cuota_actual || 1);
-        const imp = Number(c.importe || 0);
-        const isCuotas = c.tipo_consumo === 'CUOTAS' && cuotaTot > 1;
-        const isRecur = c.tipo_consumo === 'RECURRENTE' || (c.recur_group_id && c.recur_group_id.startsWith('REC_TC_'));
-
-        if (isCuotas) {
-          const remainingInstallments = cuotaTot - cuotaAct + 1;
-          const startMonthIndex = months.indexOf(cMes);
-          const baseIdx = startMonthIndex >= 0 ? startMonthIndex : 0;
-          if (mIdx >= baseIdx && mIdx < baseIdx + remainingInstallments) {
-            monthTotal += imp;
-          }
-        } else if (isRecur) {
-          const recurKey = c.recur_group_id || c.descripcion.toLowerCase().trim();
-          if (!seenRecurInPool.has(recurKey)) {
-            seenRecurInPool.add(recurKey);
-            monthTotal += imp;
-          }
-        } else {
-          if (cMes === m) {
-            monthTotal += imp;
-          }
-        }
-      });
-
-      return {
-        mes: m,
-        total: monthTotal,
-        consumos: monthTotal,
-        impuestos: 0
-      };
-    });
-
-    // Usar proyecciones consolidadas de backend si están disponibles y no hay filtros activos
-    if (this.#proyeccionesData && this.#proyeccionesData.length > 0 && !this.#selectedTcId && this.#selectedCategorias.size === 0 && !this.#cross.active) {
-      dataList = this.#proyeccionesData.map(p => ({
-        mes: p.mes,
-        total: Number(p.total || p.subtotal_consumos || 0),
-        consumos: Number(p.subtotal_consumos || 0),
-        impuestos: Number(p.impuestos?.total_impuestos || 0)
-      }));
-    }
-
-    // Para el mes en curso, alinear exactamente con el total oficial del resumen bancario si existe
-    let officialStatementArs = 0;
-    const cardsToCheck = this.#selectedTcId
-      ? this.#tarjetas.filter(t => t.id_tarjeta === this.#selectedTcId)
-      : this.#tarjetas;
-
-    cardsToCheck.forEach(tc => {
-      const isDueInMonth = (tc.fecha_vencimiento_actual && tc.fecha_vencimiento_actual.substring(0, 7) === currentMes) ||
-                           (tc.fecha_cierre_actual && tc.fecha_cierre_actual.substring(0, 7) === currentMes);
-      if (isDueInMonth && Number(tc.total_resumen_ars || 0) > 0) {
-        officialStatementArs += Number(tc.total_resumen_ars);
-      }
-    });
-
-    if (officialStatementArs > 0 && this.#selectedCategorias.size === 0 && !this.#cross.active) {
-      const m0 = dataList.find(d => d.mes === currentMes);
-      if (m0) {
-        m0.total = officialStatementArs;
-        m0.consumos = officialStatementArs;
-      }
-    }
-
+    const currency = App.Store.globalCurrency || 'ARS';
+    const format = value => App.Utils.formatearMonedaNativa(value,currency);
+    const source = this.#projectionContext === [App.Store.cuenta, App.Store.mes].join(':') && this.#projectionRows !== null ? this.#projectionRows : this.#allConsumos;
+    let pool = this.#cross.apply(source, this.#chartDimensions(), ['mes']).filter(c => (c.moneda || 'ARS') === currency);
+    if(this.#selectedTcId) pool=pool.filter(c=>c.id_tarjeta===this.#selectedTcId);
+    if(this.#selectedCategorias.size) pool=pool.filter(c=>this.#selectedCategorias.has(c.categoria_nombre||'General'));
+    const dataList=cardProjection(pool,currentMes,currency);
     // Filter by selected period
     let filtered = [];
     if (this.#moneyFlowPeriod === 'YTD') {
@@ -2159,8 +2074,8 @@ export class TarjetasModule extends BaseModule {
       const activeCard = this.#selectedTcId ? this.#tarjetas.find(t => t.id_tarjeta === this.#selectedTcId) : null;
       const cardSuffix = activeCard ? ` • ${activeCard.nombre}` : ' • Consolidado';
       const catSuffix = this.#selectedCategorias.size > 0 ? ` (${this.#selectedCategorias.size} cat. seleccionadas)` : '';
-      if (this.#moneyFlowPeriod === '6M') subEl.textContent = 'Evolución y vencimientos próximos 6 meses' + cardSuffix + catSuffix;
-      else if (this.#moneyFlowPeriod === '12M') subEl.textContent = 'Proyección completa a 12 meses' + cardSuffix + catSuffix;
+      if (this.#moneyFlowPeriod === '6M') subEl.textContent = 'Compromisos registrados · próximos 6 meses' + cardSuffix + catSuffix;
+      else if (this.#moneyFlowPeriod === '12M') subEl.textContent = 'Compromisos registrados · 12 meses' + cardSuffix + catSuffix;
       else subEl.textContent = `Vencimientos del año ${currentYear}` + cardSuffix + catSuffix;
     }
 
@@ -2174,7 +2089,7 @@ export class TarjetasModule extends BaseModule {
       data: {
         labels,
         datasets: [{
-          label: 'Total Resumen',
+          label: 'Compromisos registrados',
           data: totals,
           backgroundColor: '#1D195D',
           borderRadius: 5,
@@ -2191,7 +2106,7 @@ export class TarjetasModule extends BaseModule {
             callbacks: {
               label: (context) => {
                 const val = context.parsed.y || 0;
-                return ` Resumen: $ ${val.toLocaleString('es-AR')}`;
+                const row=filtered[context.dataIndex]; return [`Total: ${App.Utils.formatearMonedaNativa(val,currency)}`, `Comprometido: ${App.Utils.formatearMonedaNativa(row.comprometido,currency)}`, `Estimado recurrente: ${App.Utils.formatearMonedaNativa(row.estimado,currency)}`];
               }
             }
           }
@@ -2206,7 +2121,7 @@ export class TarjetasModule extends BaseModule {
             ticks: {
               font: chartFont,
               color: 'var(--texto-3)',
-              callback: (v) => '$ ' + (v >= 1000000 ? (v / 1000000).toFixed(1) + 'M' : (v / 1000).toFixed(0) + 'k')
+              callback: (v) => (currency==='USD'?'US$ ':'$ ') + (v >= 1000000 ? (v / 1000000).toFixed(1) + 'M' : (v / 1000).toFixed(0) + 'k')
             }
           }
         }
@@ -2221,31 +2136,34 @@ export class TarjetasModule extends BaseModule {
       const avg = sumTotal / filtered.length;
       const maxVal = Math.max(...totals);
       const maxItem = filtered.find(f => Math.round(f.total) === maxVal);
-      sumEl.innerHTML = `
+      sumEl.innerHTML = `<p class="planning-note">Solo operaciones registradas. Recurrentes futuros estimados; faltan compras nuevas e impuestos no informados.</p>
         <div class="finset-chart-summary-item">
           <span class="finset-chart-summary-label">Promedio mensual</span>
-          <span class="finset-chart-summary-val">${App.Utils.formatearMoneda(avg)}</span>
+          <span class="finset-chart-summary-val">${format(avg)}</span>
         </div>
         <div class="finset-chart-summary-item">
           <span class="finset-chart-summary-label">Mes con mayor cargo</span>
-          <span class="finset-chart-summary-val">${maxItem ? App.Utils.formatearMes(maxItem.mes) : '—'} (${App.Utils.formatearMoneda(maxVal)})</span>
+          <span class="finset-chart-summary-val">${maxItem ? App.Utils.formatearMes(maxItem.mes) : '—'} (${format(maxVal)})</span>
         </div>
         <div class="finset-chart-summary-item">
           <span class="finset-chart-summary-label">Total proyectado (${this.#moneyFlowPeriod})</span>
-          <span class="finset-chart-summary-val negativo">${App.Utils.formatearMoneda(sumTotal)}</span>
+          <span class="finset-chart-summary-val negativo">${format(sumTotal)}</span>
         </div>
       `;
     }
   }
 
   #renderGraficos() {
+    const format=value=>App.Utils.formatearMonedaNativa(value,App.Store.globalCurrency||'ARS');
     const canvas = document.getElementById('tc-categories-donut-canvas');
     const legendEl = document.getElementById('tc-categories-legend');
     const centerValEl = document.getElementById('tc-donut-center-val');
     const centerLblEl = document.getElementById('tc-donut-center-label');
     const subEl = document.getElementById('tc-categories-subtitle');
 
-    let pool = this.#cross.apply(this.#allConsumos, this.#chartDimensions(), [this.#catMetric === 'tarjeta' ? 'tarjeta' : 'categoria']).filter(c => !this.#isTaxConsumo(c));
+    const projectionActive=this.#cross.has('mes') && this.#projectionContext===[App.Store.cuenta,App.Store.mes].join(':') && this.#projectionRows;
+    const source=projectionActive?this.#projectionRows:this.#allConsumos;
+    let pool = this.#cross.apply(source, this.#chartDimensions(), [this.#catMetric === 'tarjeta' ? 'tarjeta' : 'categoria']).filter(c => !this.#isTaxConsumo(c) && (c.moneda||'ARS')===(App.Store.globalCurrency||'ARS'));
     if (this.#selectedTcId) {
       pool = pool.filter(c => c.id_tarjeta === this.#selectedTcId);
     }
@@ -2254,12 +2172,12 @@ export class TarjetasModule extends BaseModule {
     }
 
     const isByCard = this.#catMetric === 'tarjeta';
-    if (subEl) subEl.textContent = isByCard ? 'Distribución por tarjeta' : (this.#selectedCategorias.size > 0 ? `Distribución (${this.#selectedCategorias.size} seleccionadas)` : 'Distribución por categorías');
+    if (subEl) subEl.textContent = isByCard ? 'Distribución por tarjeta' : (this.#selectedCategorias.size > 0 ? `Distribución (${this.#selectedCategorias.size} seleccionadas)` : 'Categorías · consumos sin impuestos');
     if (centerLblEl) centerLblEl.textContent = isByCard ? 'Por Tarjeta' : (this.#selectedCategorias.size > 0 ? 'Total Filtrado' : 'Total Consumos');
 
-    const totalMetric = pool.reduce((acc, c) => acc + (c.moneda === 'USD' ? 0 : Number(c.importe || 0)), 0);
+    const totalMetric = pool.reduce((acc, c) => acc + Number(c.importe || 0), 0);
     if (centerValEl) {
-      centerValEl.textContent = App.Utils.formatearMoneda(this.#cross.apply(pool,this.#chartDimensions()).reduce((sum,c)=>sum+(c.moneda==='USD'?0:Number(c.importe||0)),0));
+      centerValEl.textContent = format(this.#cross.apply(pool,this.#chartDimensions()).reduce((sum,c)=>sum+Number(c.importe||0),0));
       if(this.#cross.active && centerLblEl) centerLblEl.textContent='Total filtrado';
     }
 
@@ -2273,7 +2191,6 @@ export class TarjetasModule extends BaseModule {
 
     const groupMap = {};
     pool.forEach(c => {
-      if (c.moneda === 'USD') return;
       const key = isByCard ? this.#chartDimensions().tarjeta(c) : (c.categoria_nombre || 'General');
       const imp = Number(c.importe || 0);
       if (!groupMap[key]) groupMap[key] = { total: 0, count: 0 };
@@ -2307,7 +2224,7 @@ export class TarjetasModule extends BaseModule {
             </div>
             <div class="fintech-legend-right">
               <span style="font-size:0.75rem;color:var(--texto-3);min-width:38px;text-align:right;">${item.pct.toFixed(1)}%</span>
-              <span style="font-size:0.82rem;font-weight:600;color:var(--texto);">${App.Utils.formatearMoneda(item.total)}</span>
+              <span style="font-size:0.82rem;font-weight:600;color:var(--texto);">${format(item.total)}</span>
             </div>
           </div>
         `;
@@ -2353,13 +2270,13 @@ export class TarjetasModule extends BaseModule {
   }
 
   #updateTopeKpi(saldoTotal) {
-    let tope = { 
+    let tope = {
       topePorcentaje: 25,
       modo: 'TOTAL', // 'TOTAL' o 'PERSONAL'
       baseIngreso: 'TOTAL' // 'TOTAL' o 'SUELDO'
     };
     try {
-      const stored = localStorage.getItem('fluxo_tope_tc:' + (App.Auth?.user?.id || 'anonymous'));
+      const stored = JSON.stringify(readSetting('tope_tc'));
       if (stored) tope = { ...tope, ...JSON.parse(stored) };
     } catch (_) {}
 
@@ -2428,25 +2345,25 @@ export class TarjetasModule extends BaseModule {
   }
 
   #abrirModalTopeTC() {
-    let tope = { 
+    let tope = {
       topePorcentaje: 25,
       modo: 'TOTAL',
       baseIngreso: 'TOTAL'
     };
     try {
-      const stored = localStorage.getItem('fluxo_tope_tc:' + (App.Auth?.user?.id || 'anonymous'));
+      const stored = JSON.stringify(readSetting('tope_tc'));
       if (stored) tope = { ...tope, ...JSON.parse(stored) };
     } catch (_) {}
 
     const modal = new App.Modal('modal-tc-tope');
     modal.open({
-      titulo: 'Configurar Tope y Salud de Tarjeta de Crédito',
+      titulo: 'Configurar límite personal de tarjetas',
       icono: 'credit_card',
       body: `
         <form id="form-tc-tope" style="display:flex; flex-direction:column; gap:14px;">
           <div>
             <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Tope de gasto con Tarjetas (% del ingreso)</label>
-            <p style="font-size:0.8rem; color:var(--texto-3); margin:4px 0 8px;">Recomendación financiera: no superar el 25% - 30% de tus ingresos en tarjeta.</p>
+            <p style="font-size:0.8rem; color:var(--texto-3); margin:4px 0 8px;">Este es un límite personal. Considerá también gastos fuera de tarjeta y deudas pendientes.</p>
             <div style="display:flex; align-items:center; gap:8px;">
               <input class="input" type="number" name="topePorcentaje" min="5" max="100" step="1" value="${tope.topePorcentaje || 25}" required style="width:120px;">
               <span style="font-weight:700; color:var(--texto); font-size:1rem;">%</span>
@@ -2469,7 +2386,7 @@ export class TarjetasModule extends BaseModule {
         </form>
       `,
       confirmLabel: 'Guardar Configuración',
-      onConfirm: (m) => {
+      onConfirm: async (m) => {
         const form = document.getElementById('form-tc-tope');
         if (!form) return;
         const fd = new FormData(form);
@@ -2477,7 +2394,7 @@ export class TarjetasModule extends BaseModule {
         const modo = fd.get('modo') || 'TOTAL';
         const baseIngreso = fd.get('baseIngreso') || 'TOTAL';
         const nuevoTope = { topePorcentaje, modo, baseIngreso, topeMonto: null };
-        localStorage.setItem('fluxo_tope_tc:' + (App.Auth?.user?.id || 'anonymous'), JSON.stringify(nuevoTope));
+        await saveSetting('tope_tc',nuevoTope);
         App.Events.emit('tope_tc:updated', nuevoTope);
         App.Toast.success('Tope de tarjeta actualizado.');
         m.close();
@@ -2730,7 +2647,7 @@ export class TarjetasModule extends BaseModule {
         ${App.Icons.get('delete', 'icon-sm')} Vaciar consumos
       </button>
     `;
-    
+
     document.getElementById('tc-btn-importar')?.addEventListener('click', () => this.#abrirModalImportar());
     document.getElementById('tc-btn-vaciar')?.addEventListener('click', () => this.#confirmarVaciarConsumos());
   }
@@ -2741,7 +2658,7 @@ export class TarjetasModule extends BaseModule {
       icono: 'cloud_upload',
       size: 'xl',
       body: `
-        <div id="tc-import-step-upload" style="display:flex; flex-direction:column; align-items:center; justify-content:center; border:2px dashed var(--border-color); border-radius:12px; padding:3rem 2rem; cursor:pointer; text-align:center; transition:border-color 0.2s; margin-bottom:1.5rem" onmouseover="this.style.borderColor='var(--primary)'" onmouseout="this.style.borderColor='var(--border-color)'">
+        <div id="tc-import-step-upload" style="display:flex; flex-direction:column; align-items:center; justify-content:center; border:2px dashed var(--border-color); border-radius:12px; padding:3rem 2rem; cursor:pointer; text-align:center; transition:border-color 0.2s; margin-bottom:1.5rem">
           <div style="background:rgba(59, 130, 246, 0.1); border-radius:50%; padding:12px; margin-bottom:12px; display:inline-flex; align-items:center">
              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather feather-upload-cloud"><polyline points="16 16 12 12 8 16"></polyline><line x1="12" y1="12" x2="12" y2="21"></line><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"></path><polyline points="16 16 12 12 8 16"></polyline></svg>
           </div>
@@ -2856,7 +2773,7 @@ export class TarjetasModule extends BaseModule {
       cancelLabel: 'Cancelar',
       onConfirm: (modal) => this.#confirmarImportacion(modal)
     });
-    
+
     const btnConfirm = this.#modalImportar.el.querySelector('.modal-confirm');
     if (btnConfirm) btnConfirm.style.display = 'none';
 

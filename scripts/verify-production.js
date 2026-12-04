@@ -26,6 +26,10 @@ try {
  const signed=await auth.auth.signInWithPassword({email,password});if(signed.error)throw signed.error;token=signed.data.session.access_token;
  const initial=await request('getInitialData',[]);assert.equal(initial.status,200,JSON.stringify(initial.body));assert.equal(initial.body.cuentas.length,1);assertions++;
  const account=initial.body.cuentas[0].id_cuenta_principal;
+ const planSaved=await request('admin_saveFinancialPlan',{cuenta:account,mes:'2026-12',moneda:'ARS',repeat:3,plan:{income:1000,reserve:100,scenarios:[{description:'QA temporal',amount:50}]}},crypto.randomUUID());assert.equal(planSaved.status,200,JSON.stringify(planSaved.body));assertions++;
+ const planRead=await request('getFinancialPlan',{cuenta:'ALL',mes:'2026-12',moneda:'ARS'});assert.equal(planRead.status,200,JSON.stringify(planRead.body));assert.equal(planRead.body.accounts.length,1);assert.equal(planRead.body.months[0].margenEscenario,850);assert.equal(planRead.body.months[1].margenEscenario,900);assertions++;
+ const noAccess=await request('getFinancialPlan',{cuenta:crypto.randomUUID(),mes:'2026-12'});assert.equal(noAccess.status,403);assertions++;
+ const projections=await request('getProyeccionTC',[account,'2026-12']);assert.equal(projections.status,200,JSON.stringify(projections.body));assert.equal(projections.body.porMoneda.USD.length,12);assertions++;
  const data={idCuenta:account,fecha:'2026-10-05',tipo:'EGRESO',idCategoria:'CAT_PAGO_TC',importe:1,tipoConsumo:'COMUN',descripcion:'QA producción temporal',moneda:'ARS'};
  const key=crypto.randomUUID();const first=await request('createMovimiento',data,key);assert.equal(first.status,200,JSON.stringify(first.body));assert.equal(first.body.success,true);assertions++;
  const replay=await request('createMovimiento',data,key);assert.equal(replay.status,200);assert.deepEqual(replay.body,first.body);assertions++;

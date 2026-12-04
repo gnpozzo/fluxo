@@ -58,9 +58,8 @@ export default async function handler(req, res) {
         const complete=periodConsumos.filter(c=>c.id_tarjeta===card.id_tarjeta).every(c=>own.some(p=>p.id_consumo_tarjeta===c.id_consumo_tarjeta));
         const official=current && complete ? Number(card[currency==='USD'?'total_resumen_usd':'total_resumen_ars']) : 0;
         await ledger(card,currency,'EGRESO','CAT_PAGO_TC',`Pago Resumen: ${card.nombre} (${month}) [${currency}]`,official>0?official:subtotal);
-        const reimburse=linked.filter(m=>m.tipo_mov==='EGRESO' && m.id_cuenta_principal!==card.id_cuenta_principal && (m.moneda||'ARS')===currency && own.some(c=>c.id_consumo_tarjeta===m.id_consumo_tarjeta_origen)).reduce((n,m)=>n+Number(m.importe),0);
-        const alreadyBooked=linked.filter(m=>m.tipo_mov==='INGRESO' && m.id_cuenta_principal===card.id_cuenta_principal && (m.moneda||'ARS')===currency && own.some(c=>c.id_consumo_tarjeta===m.id_consumo_tarjeta_origen)).reduce((n,m)=>n+Number(m.importe),0);
-        await ledger(card,currency,'INGRESO','CAT_REINTEGRO_TC',`Reintegro TC: ${card.nombre} (${month}) [${currency}]`,Math.max(0,reimburse-alreadyBooked));
+        // Card payment does not prove that another person actually reimbursed the owner.
+        // Existing compensations remain visible in history, excluded from earned income.
       }
       if(!body.ids?.length) mark(`RESUMEN_${card.id_tarjeta}_${month}`,true);
     }

@@ -69,3 +69,33 @@ button, input, select, textarea { font-family: var(--font-ui); font-size: var(--
   :root { --panel-padding: 16px; --panel-gap: 16px; }
   .ux-analytics-charts, .ux-auxiliary-panels .finset-modules-stack { grid-template-columns: minmax(0, 1fr); }
 }
+
+.planning-panel { margin-bottom:var(--panel-gap); min-width:0; }
+.planning-heading, .planning-controls {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.planning-heading h2 {margin:0;}
+.planning-note {font-size:var(--text-caption);color:var(--texto-2);margin:8px 0;line-height:1.5;}
+.planning-controls {justify-content:flex-start;margin:16px 0;}
+.planning-controls label,.planning-fields label {display:grid;gap:6px;font-size:var(--text-caption);}
+.planning-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;}
+.planning-metrics>div {display:grid;gap:6px;padding:12px;background:var(--superficie);border:1px solid var(--borde);border-radius:12px;}
+.planning-metrics span {font-size:var(--text-caption);color:var(--texto-2);}
+.planning-metrics strong {font-size:var(--text-title);text-align:right;font-variant-numeric:tabular-nums;}
+.planning-table-scroll {overflow:auto;max-width:100%;}
+.planning-table {width:100%;border-collapse:collapse;font-size:var(--text-caption);}
+.planning-table th,.planning-table td {padding:10px;text-align:right;border-bottom:1px solid var(--borde);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.planning-table th:first-child,.planning-table td:first-child {text-align:left;}
+.planning-form {display:grid;gap:12px;}
+.planning-form h3 {font-size:var(--text-title);margin:8px 0;}
+.planning-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.planning-entry {display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,.5fr) auto;gap:8px;margin-bottom:8px;}
+.planning-entry .input {width:100%;min-width:0;}
+@media(max-width:700px){.planning-metrics,.planning-fields {grid-template-columns:minmax(0,1fr);}.planning-entry {grid-template-columns:minmax(0,1fr) minmax(90px,.5fr);}.planning-entry button {grid-column:1/-1;justify-self:end;}}
+
+#tc-import-step-upload:hover {border-color:var(--primary)!important;}
+[data-inv-symbol]:hover {transform:translateY(-2px);}
+.planning-transfers {margin:12px 0;padding:12px;border:1px solid var(--borde);border-radius:12px;}
+.planning-results details>summary {cursor:pointer;padding:10px 0;}
+
+#btn-google-login:hover {background:var(--hover)!important;}
+#gemini-attach-btn:hover {color:var(--primary)!important;}
+.gemini-option-choice-btn:hover {border-color:var(--primary)!important;background:var(--primary-tint)!important;}

@@ -1,3 +1,4 @@
+import savePlan from '../api_controllers/admin_saveFinancialPlan.js';
 // Explicit integration verification. All financial fixtures live inside one
 // outer transaction which is unconditionally rolled back, including on failure.
 import crypto from 'node:crypto';
@@ -64,7 +65,7 @@ try {
   res=await run(togglePago,{action:'pagar_resumen',idTarjeta:cardId,mes:'2026-05',ids:[shared[0]]});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
   res=await run(togglePago,{action:'pagar_resumen',idTarjeta:cardId,mes:'2026-05',ids:[shared[1]]});assert.equal(res.code,200,JSON.stringify(res.body));
   const sharedLedger=(await client.query("SELECT tipo_mov,moneda,importe FROM public.movimientos WHERE user_id=$1 AND descripcion LIKE '%(2026-05)%' ORDER BY tipo_mov",[user])).rows;
-  assert.deepEqual(sharedLedger.map(m=>({...m,importe:Number(m.importe)})),[{tipo_mov:'EGRESO',moneda:'USD',importe:12},{tipo_mov:'INGRESO',moneda:'USD',importe:12}]);assertions++;
+  assert.deepEqual(sharedLedger.map(m=>({...m,importe:Number(m.importe)})),[{tipo_mov:'EGRESO',moneda:'USD',importe:12}]);assertions++;
   // Mixed payment methods: card payment settles only the purchase and its explicit ledger link.
   const manualCategory=(await client.query("SELECT id_categoria FROM public.categorias WHERE id_categoria<>'CAT_PAGO_TC' LIMIT 1")).rows[0].id_categoria;
   const manualIds=[];
@@ -97,8 +98,13 @@ try {
   clean=(await client.query("SELECT descripcion,cuota_actual,cuota_total FROM public.movimientos WHERE user_id=$1 AND descripcion='QA clean edited' ORDER BY fecha",[user])).rows;
   assert.deepEqual(clean.map(r=>[r.descripcion,r.cuota_actual,r.cuota_total]),[['QA clean edited',2,3],['QA clean edited',3,3]]);assertions++;
   res=await run(createInversion,{idCuenta:account,ticker:'QA',fecha:'2026-01-01',tipoOp:'COMPRA',moneda:'USD',cantidad:10,precio:5,tipoCambio:1200});assert.equal(res.code,200,JSON.stringify(res.body));const investment=res.body.data.id_operacion;assertions++;
+  const nativeInvestment=(await client.query('SELECT importe,moneda FROM public.movimientos WHERE user_id=$1 AND id_transfer_inversion=$2',[user,investment])).rows[0];assert.equal(Number(nativeInvestment.importe),50);assert.equal(nativeInvestment.moneda,'USD');assertions++;
   res=await run(createInversion,{idCuenta:account,ticker:'QA',fecha:'2026-01-02',tipoOp:'VENTA',moneda:'USD',cantidad:11,precio:5,tipoCambio:1200});assert.equal(res.body.success,false);assert.equal(await count('inversiones_movimientos'),1);assertions++;
   res=await run(deleteInversion,investment);assert.equal(res.code,200,JSON.stringify(res.body));assert.equal(await count('inversiones_movimientos'),0);assertions++;
+  res=await run(savePlan,{cuenta:account,mes:'2026-12',moneda:'ARS',repeat:3,plan:{income:1000,reserve:100,scenarios:[{description:'Compra opcional',amount:50}]}});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
+  const prefs=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias;
+  assert.equal(prefs.financial_plans[account+':ARS:2026-12'].scenarios[0].amount,50);assert.deepEqual(prefs.financial_plans[account+':ARS:2027-01'].scenarios,[]);assertions++;
+  res=await run(savePlan,{cuenta:second,mes:'2026-12',plan:{income:100}});assert.equal(res.code,403);assertions++;
   console.log(`PASS: ${assertions} PostgreSQL integration assertions. Fixtures are rolled back.`);
 } finally {
   try{await client.query('ROLLBACK');}finally{await client.end();}

@@ -1,3 +1,6 @@
+import { normalizeInvestmentAmounts } from '../api_lib/financial-read.js';
+import { summarize, financialKind } from '../shared/financial-model.js';
+import { readAll } from '../api_lib/read-all.js';
 import { monthBounds } from '../shared/finance.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 import { getDynamicGeminiFlashModels, DEFAULT_FLASH_MODELS } from '../api_lib/gemini.js';
@@ -101,20 +104,21 @@ export default async function handler(req, res) {
 
         if (financialContext.cuentaId && mes) {
           const [start,end] = monthBounds(mes);
-          financialContext.monedaDeCalculo='ARS';
+          financialContext.monedaDeCalculo = globalCurrency === 'USD' ? 'USD' : 'ARS';
 
           // Movimientos del mes con categorías
-          const { data: movs } = await supabase
+          const movs = await readAll(() => supabase
             .from('movimientos')
             .select('*, categorias (nombre)')
             .eq('id_cuenta_principal', financialContext.cuentaId)
-            .eq('moneda','ARS')
+            .eq('moneda',financialContext.monedaDeCalculo)
             .eq('user_id', userId)
             .gte('fecha', start)
-            .lte('fecha', end);
+            .lte('fecha', end).order('fecha').order('id_movimiento'));
 
+          await normalizeInvestmentAmounts(supabase,movs,userId);
           if (movs) {
-            movs.forEach(mov => {
+            movs.filter(mov => ['INCOME', 'EXPENSE'].includes(financialKind(mov))).forEach(mov => {
               const imp = Math.abs(Number(mov.importe || 0));
               const cat = mov.categorias?.nombre || 'Otros';
               if (mov.tipo_mov === 'INGRESO') {
@@ -144,7 +148,7 @@ export default async function handler(req, res) {
               }
             });
 
-            financialContext.margenAhorroReal = Math.max(0, financialContext.ingresosMes - financialContext.gastosFijosTotal);
+            financialContext.margenAhorroReal = financialContext.ingresosMes - financialContext.egresosMes;
 
             // Desglose analítico con doble métrica: % sobre gastos y % sobre ingresos
             const desgloseCats = {};
@@ -166,26 +170,17 @@ export default async function handler(req, res) {
             .select('contexto')
             .eq('funcion', 'ESTADO_PAGOS')
             .eq('mensaje', userId)
+            .order('id', {ascending:false})
             .limit(1);
           const pagosMap = logRows?.[0]?.contexto || {};
-          let saldados = 0, pendientes = 0;
-          (movs || []).forEach(m => {
-            if (m.tipo_mov === 'EGRESO') {
-              const isPaid = !!pagosMap[m.id_movimiento]?.pagado;
-              const imp = Math.abs(Number(m.importe || 0));
-              if (isPaid) saldados += imp;
-              else pendientes += imp;
-            }
-          });
-          financialContext.egresosSaldados = saldados;
-          financialContext.egresosPendientes = pendientes;
-
+          const metrics = summarize((movs || []).map(m => ({ ...m, pagado: !!pagosMap[m.id_movimiento]?.pagado })), financialContext.monedaDeCalculo);
+          Object.assign(financialContext, { ingresosMes: metrics.ingresos, egresosMes: metrics.egresos, egresosSaldados: metrics.egresosSaldados, egresosPendientes: metrics.egresosPendientes, margenAhorroReal: metrics.resultado, reservasMes: metrics.reservas, retirosMes: metrics.retiros });
           // Deuda de tarjetas
           const { data: tcConsumos } = await supabase
             .from('consumos_tc')
             .select('id_consumo_tarjeta, importe, cuota_actual, cuota_total, descripcion, id_tarjeta, tarjetas!inner(id_cuenta_principal)')
             .eq('tarjetas.id_cuenta_principal',financialContext.cuentaId)
-            .eq('moneda','ARS')
+            .eq('moneda',financialContext.monedaDeCalculo)
             .eq('user_id', userId)
             .gte('fecha', start)
             .lte('fecha', end);
@@ -329,7 +324,7 @@ TUS PRINCIPIOS Y PERSONALIDAD:
      a) Realiza una auditoría rigurosa distinguiendo GASTOS FIJOS INELUDIBLES (impuestos, servicios, vivienda/alquiler, educación, salud, seguros) de sus GASTOS VARIABLES (salidas, compras, ocio).
      b) Advierte contundentemente que los gastos fijos NO se pueden recortar para ahorrar. El ahorro debe provenir de optimizar gastos variables o del margen real libre.
      c) Evalúa la viabilidad temporal del objetivo (ej. calculando cuántos meses tomará según su margen de ahorro mensual real) y cuestiona plazos irreales proponiendo alternativas alcanzables o metas escalonadas.
-     d) Cuando definan o acuerden el objetivo con el usuario (o el usuario te pida fijarlo), DEBES EMITIR AL FINAL DE TU RESPUESTA la siguiente acción técnica para actualizar el dashboard inmediatamente:
+     d) Cuando definan o acuerden el objetivo con el usuario (o el usuario te pida fijarlo), DEBES EMITIR AL FINAL DE TU RESPUESTA la siguiente acción técnica como propuesta que el usuario podrá guardar en su ámbito:
      [ACCION_DEFINIR_META: {"titulo": "Objetivo acordado", "montoObjetivo": 3000000, "margenLibreMensual": 500000, "fechaLimite": "YYYY-MM-DD"}]
      (Si el objetivo no tiene vencimiento o es definitivo, coloca "fechaLimite": null).
 
@@ -345,10 +340,12 @@ TUS PRINCIPIOS Y PERSONALIDAD:
    - El bot debe ser sumamente inteligente:
      a) Analiza cuánto gasta actualmente en esa categoría en el período activo.
      b) Calcula el monto target resultante (en pesos o en porcentaje).
-     c) Confirma con precisión la meta al usuario, felicitándolo o dándole tips de ahorro concretos para lograrlo.
+     c) Presenta la propuesta con precisión. No afirmes que quedó guardada antes de la confirmación de la aplicación.
      d) Al final de la respuesta emite OBLIGATORIAMENTE la acción para registrar la meta y programar el recordatorio en el centro de notificaciones:
      [ACCION_PROGRAMAR_META_REDUCCION: {"categoria": "Transporte", "tipo": "PORCENTAJE" | "MONTO_FIJO", "valor": 20, "mesInicio": "YYYY-MM", "descripcion": "Reducir gastos de Transporte un 20% mensual"}]
      El sistema evaluará automáticamente mes a mes si la meta se cumplió o no y disparará una notificación indicando el desvío.
+
+DEFINICIONES OBLIGATORIAS: Los ingresos excluyen retiros de ahorro, venta de principal y compensaciones internas. Los gastos excluyen pagos de resumen y transferencias a ahorro/inversión. El resultado resta todos los gastos, incluidos variables, y puede ser negativo. No lo llames saldo disponible en banco. El límite de tarjeta es una preferencia, no una regla universal de salud financiera. Las metas se ofrecen para guardar con el botón de la aplicación. Para todos los importes mensuales usa la moneda de cálculo ${financialContext.monedaDeCalculo || globalCurrency}; no mezcles ARS con USD.
 
 DATOS DEL USUARIO Y CONTEXTO PATRIMONIAL ACTUAL:
 - Cuenta Activa: ${financialContext.cuentaNombre} (ID: ${financialContext.cuentaId}) | Período: ${mes || 'Actual'} | Moneda base: ${globalCurrency}
@@ -358,7 +355,7 @@ DATOS DEL USUARIO Y CONTEXTO PATRIMONIAL ACTUAL:
 - Desglose Fijos vs Variables (Auditoría de Salud Financiera):
   * Gastos Fijos Ineludibles (Impuestos, Servicios, Alquiler, Educación, Salud, Seguros): $${financialContext.gastosFijosTotal.toLocaleString('es-AR')}
   * Gastos Variables Discrecionales (Ocio, Salidas, Compras): $${financialContext.gastosVariablesTotal.toLocaleString('es-AR')}
-  * Margen Real de Ahorro (Ingresos - Gastos Fijos): $${financialContext.margenAhorroReal.toLocaleString('es-AR')}
+  * Resultado operativo (Ingresos - todos los gastos; no saldo bancario): $${financialContext.margenAhorroReal.toLocaleString('es-AR')}
 - Tarjetas de Crédito y Salud Financiera:
   * Consumo TC este mes: $${financialContext.deudaTarjetasTotal.toLocaleString('es-AR')} (${financialContext.consumoTCPctSobreIngresos}% de ingresos)
   * Tope TC actual configurado: ${financialContext.topeTCActual?.topePorcentaje || 25}%

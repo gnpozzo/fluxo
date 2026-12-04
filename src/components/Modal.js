@@ -16,6 +16,7 @@ export class Modal {
   #el       = null;
   #overlay  = null;
   #onConfirm = null;
+  #confirming = false;
   #onCancel  = null;
 
   /**
@@ -215,9 +216,21 @@ export class Modal {
     });
   }
 
-  #handleConfirm() {
-    if (typeof this.#onConfirm === 'function') this.#onConfirm(this);
-    else this.close();
+  async #handleConfirm() {
+    if (this.#confirming) return;
+    const form=this.getForm();
+    if(form && !form.reportValidity()) return;
+    this.#confirming=true;
+    this.setLoading(true);
+    try {
+      if (typeof this.#onConfirm === 'function') await this.#onConfirm(this);
+      else this.close();
+    } catch(error) {
+      App.Toast.error(error.message || 'No se pudo guardar.');
+    } finally {
+      this.#confirming=false;
+      this.setLoading(false);
+    }
   }
 
   #handleCancel() {
