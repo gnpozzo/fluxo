@@ -111,7 +111,7 @@ export default async function handler(req, res) {
             .from('movimientos')
             .select('*, categorias (nombre)')
             .eq('id_cuenta_principal', financialContext.cuentaId)
-            .eq('moneda',financialContext.monedaDeCalculo)
+            .or(financialContext.monedaDeCalculo==='USD'?'moneda.eq.USD':'moneda.eq.ARS,moneda.is.null')
             .eq('user_id', userId)
             .gte('fecha', start)
             .lte('fecha', end).order('fecha').order('id_movimiento'));
@@ -180,7 +180,7 @@ export default async function handler(req, res) {
             .from('consumos_tc')
             .select('id_consumo_tarjeta, importe, cuota_actual, cuota_total, descripcion, id_tarjeta, tarjetas!inner(id_cuenta_principal)')
             .eq('tarjetas.id_cuenta_principal',financialContext.cuentaId)
-            .eq('moneda',financialContext.monedaDeCalculo)
+            .or(financialContext.monedaDeCalculo==='USD'?'moneda.eq.USD':'moneda.eq.ARS,moneda.is.null')
             .eq('user_id', userId)
             .gte('fecha', start)
             .lte('fecha', end);

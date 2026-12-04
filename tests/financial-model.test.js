@@ -12,6 +12,7 @@ test('consumption excludes card payment, internal compensation, savings and inve
   assert.equal(result.ingresos,1000);assert.equal(result.egresos,500);assert.equal(result.resultado,500);
   assert.equal(result.reservas,300);assert.equal(result.egresosPendientes,100);assert.equal(result.egresosSaldados,400);
   assert.equal(summarize(rows,'USD').egresos,75);
+  assert.equal(summarize([expense(40,{moneda:null})],'ARS').egresos,40,'legacy rows without a currency remain pesos');
   assert.equal(summarize([expense(150),{tipo_mov:'INGRESO',importe:100}]).resultado,-50,'deficit must not disappear');
 });
 test('rolling forecast crosses year boundary and persisted installments count once',()=>{

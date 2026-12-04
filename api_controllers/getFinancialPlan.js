@@ -23,7 +23,7 @@ export default async function handler(req,res) {
     ]);
     if(profileError || logError) throw profileError || logError;
     const plans=profile?.preferencias?.financial_plans || {};
-    const rows=await readAll(()=>db.from('movimientos').select('*, categorias(nombre)').eq('user_id',userId).in('id_cuenta_principal',selected.map(a=>a.id_cuenta_principal)).eq('moneda',moneda).gte('fecha',mes+'-01').lte('fecha',monthBounds(months.at(-1))[1]).order('fecha').order('id_movimiento'));
+    const rows=await readAll(()=>db.from('movimientos').select('*, categorias(nombre)').eq('user_id',userId).in('id_cuenta_principal',selected.map(a=>a.id_cuenta_principal)).gte('fecha',mes+'-01').lte('fecha',monthBounds(months.at(-1))[1]).order('fecha').order('id_movimiento'));
     await normalizeInvestmentAmounts(db,rows,userId);
     const state=logs?.[0]?.contexto || {};
     rows.forEach(r=>{r.pagado=!!state[r.id_movimiento]?.pagado;});
