@@ -26,17 +26,22 @@ const fixtures={
 };
 const csp=JSON.parse(fs.readFileSync('vercel.json')).headers[0].headers.find(h=>h.key==='Content-Security-Policy').value;
 const paymentRequests=[];
-const plans={};const planRequests=[];
+const plans={};const planRequests=[];const brokerRequests=[];
 const server=http.createServer((req,res)=>{
  res.setHeader('Content-Security-Policy',csp);
  if(['/api/getFinancialPlan','/api/admin_saveFinancialPlan'].includes(req.url)) {
   let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
    const body=JSON.parse(raw),currency=body.moneda||'ARS';
    res.setHeader('Content-Type','application/json');
-   if(req.url==='/api/admin_saveFinancialPlan') {planRequests.push(body);for(const month of rollingMonths(body.mes,body.repeat||1))plans[`${body.cuenta}:${currency}:${month}`]={...body.plan,scenarios:month===body.mes?body.plan.scenarios:[]};res.end(JSON.stringify({success:true}));return;}
+   if(req.url==='/api/admin_saveFinancialPlan') {planRequests.push(body);for(const month of rollingMonths(body.mes,body.repeat||1)){const key=`${body.cuenta}:${currency}:${month}`;plans[key]=body.reserveOnly?{...plans[key],reserve:body.plan.reserve}:{...body.plan,scenarios:month===body.mes?body.plan.scenarios:[]};}res.end(JSON.stringify({success:true}));return;}
    const accounts=[account,emptyAccount].filter(a=>body.cuenta==='ALL'||a.id_cuenta_principal===body.cuenta).map(a=>({...a,months:rollingMonths(body.mes).map(mes=>{const plan=plans[`${a.id_cuenta_principal}:${currency}:${mes}`]||{};return {mes,plan,...planMonth([],plan,currency)};})}));
    const months=rollingMonths(body.mes).map((mes,index)=>{const total={mes};for(const key of ['resultadoPrevisto','egresosPendientes','comprometido','estimado','presupuestado','reservaPrevista','margenPlanificado','margenEscenario'])total[key]=accounts.reduce((n,a)=>n+a.months[index][key],0);return total;});
    res.end(JSON.stringify({success:true,cuenta:body.cuenta,mes:body.mes,moneda:currency,accounts,months,cobertura:'Plan de prueba. No es saldo bancario.'}));
+  });return;
+ }
+ if(req.url==='/api/createInversion' && req.method==='POST') {
+  let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
+   brokerRequests.push(JSON.parse(raw));res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true}));
   });return;
  }
  if(req.url==='/api/togglePago' && req.method==='POST') {
@@ -442,6 +447,26 @@ try {
  assert.ok(await page.$eval('#modal-financial-plan .modal-dialog',el=>el.getBoundingClientRect().right<=innerWidth));
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-financial-plan')).opacity==='1');
  await page.screenshot({path:'.audit.local/planning-mobile.png'});await page.keyboard.press('Escape');
+
+ // A planned savings amount is edited from Ahorro independently of other budget fields.
+ await page.setViewport({width:1440,height:960});await openNavigation(1440);
+ await click('#tab-btn-ahorro');await page.waitForSelector('#aho-planificar-ahorro');
+ await click('#aho-planificar-ahorro');await page.waitForSelector('#modal-aho-plan.modal-open');
+ assert.equal(await page.$eval('#aho-plan-reserve',el=>el.value),'100');
+ await page.$eval('#aho-plan-reserve',el=>el.value='250');
+ await click('#modal-aho-plan .modal-confirm');
+ await page.waitForFunction(()=>!document.querySelector('#modal-aho-plan.modal-open'));
+ assert.equal(planRequests.at(-1).reserveOnly,true);assert.equal(planRequests.at(-1).plan.reserve,250);
+ assert.equal(plans[`${planRequests.at(-1).cuenta}:ARS:${planRequests.at(-1).mes}`].budgets[0].amount,400);
+ await openNavigation(1440);await click('#tab-btn-inversiones');
+ await page.waitForSelector('#inv-registrar-transferencia',{visible:false});
+ await click('details:has(#inv-registrar-transferencia) summary');
+ await click('#inv-registrar-transferencia');await page.waitForSelector('#modal-inv-transferencia.modal-open');
+ await page.select('#inv-transfer-tipo','RETIRO');
+ await page.type('#inv-transfer-importe','50');
+ await click('#modal-inv-transferencia .modal-confirm');
+ await page.waitForFunction(()=>!document.querySelector('#modal-inv-transferencia.modal-open'));
+ assert.equal(brokerRequests.at(-1).tipoOp,'RETIRO');assert.equal(brokerRequests.at(-1).importe,50);
 
  // Realistic family ledger, large figures and long labels at phone/tablet breakpoints.
  const richRows=[{...manual,id_movimiento:'RESP-MANUAL',importe:539526,descripcion:'Adoratrices Matrícula del colegio familiar',categoria_nombre:'Educación y gastos familiares compartidos'},

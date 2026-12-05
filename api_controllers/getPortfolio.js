@@ -1,3 +1,4 @@
+import { CASH_ROUTES } from '../shared/financial-model.js';
 import { holdings } from '../shared/finance.js';
 import { readAll } from '../api_lib/read-all.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
@@ -35,6 +36,16 @@ export default async function handler(req, res) {
     }
     idCuenta = resolvedCuenta;
 
+    const cashRows=await readAll(()=>supabase.from('movimientos')
+      .select('id_movimiento,fecha,descripcion,tipo_mov,moneda,importe,medio_pago,id_transfer_ahorro,id_transfer_inversion')
+      .eq('id_cuenta_principal',idCuenta).eq('user_id',userId)
+      .in('medio_pago',[CASH_ROUTES.SAVINGS_BROKER,CASH_ROUTES.BROKER_CASH])
+      .order('fecha',{ascending:false}).order('id_movimiento'));
+    const transferencias=cashRows.filter(r=>!r.id_transfer_inversion).map(r=>({
+      id:r.id_movimiento, fecha:r.fecha, moneda:r.moneda || 'ARS', importe:Number(r.importe),
+      desdeAhorro:r.medio_pago===CASH_ROUTES.SAVINGS_BROKER,
+      entrada:r.medio_pago===CASH_ROUTES.SAVINGS_BROKER ? r.tipo_mov==='INGRESO' : r.tipo_mov==='EGRESO',
+    }));
     let movimientos = [];
 
     movimientos = await readAll(() => supabase.from('inversiones_movimientos').select('*').eq('id_cuenta_principal',idCuenta).eq('user_id',userId).order('fecha').order('created_at').order('id_inversion_mov'));
@@ -43,7 +54,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         success: true,
         kpis: { valorActual: 0, costoTotal: 0, gananciaTotal: 0, rendimientoPorc: 0 },
-        portfolio: []
+        portfolio: [], transferencias
       });
     }
 
@@ -75,7 +86,7 @@ export default async function handler(req, res) {
     const cost=tenencias.reduce((sum,h)=>sum+h.costArs,0);
     const value=complete?tenencias.reduce((sum,h)=>sum+h.valorActualArs,0):null;
     const portfolio=movimientos.map(m=>({id_operacion:m.id_inversion_mov,fecha:m.fecha,created_at:m.created_at,tipo_op:m.tipo_operacion,ticker:m.ticker,moneda:m.moneda,cantidad:Number(m.cantidad_nominales),precio:Number(m.precio_compra),importe_total_ars:Number(m.importe_total_ars),precio_actual:preciosPorTicker[m.ticker]?.currency===m.moneda?preciosPorTicker[m.ticker].price:null,ganancia:null}));
-    return res.status(200).json({success:true,kpis:{valorActual:value,costoTotal:cost,gananciaTotal:value===null?null:value-cost,rendimientoPorc:value===null?null:(cost>0?(value-cost)/cost*100:0),valuacionCompleta:complete},tenencias,portfolio});
+    return res.status(200).json({success:true,kpis:{valorActual:value,costoTotal:cost,gananciaTotal:value===null?null:value-cost,rendimientoPorc:value===null?null:(cost>0?(value-cost)/cost*100:0),valuacionCompleta:complete},tenencias,portfolio,transferencias});
 
   } catch (err) {
     console.error('[getPortfolio -> ERROR]', err.message);

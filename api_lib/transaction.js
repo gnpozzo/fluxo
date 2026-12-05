@@ -51,6 +51,10 @@ export class TransactionQuery {
   }
   order(c, opts = {}) { this.sort.push(`${ident(c)} ${opts.ascending === false ? 'DESC' : 'ASC'}`); return this; }
   limit(n) { if (!Number.isInteger(n) || n < 0 || n > 10000) throw new Error('Límite inválido.'); this.maxRows = n; return this; }
+  range(start,end) {
+    if(this.action!=='select' || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<0 || end<start || end-start>=10000) throw new Error('Rango inválido.');
+    this.offsetRows=start;return this.limit(end-start+1);
+  }
   single() { this.cardinality = 'one'; return this; }
   maybeSingle() { this.cardinality = 'optional'; return this; }
   then(resolve, reject) { return this.execute().then(resolve, reject); }
@@ -64,6 +68,7 @@ export class TransactionQuery {
         sql = `SELECT ${this.options?.count ? 'count(*) OVER() AS __count,' : ''}${columns} FROM ${table}${where}`;
         if (this.sort.length) sql += ` ORDER BY ${this.sort.join(',')}`;
         if (this.maxRows !== undefined) sql += ` LIMIT ${this.maxRows}`;
+        if (this.offsetRows !== undefined) sql += ` OFFSET ${this.offsetRows}`;
       } else if (this.action === 'delete') {
         if (!where) throw new Error('Borrado sin filtros rechazado.');
         sql = `DELETE FROM ${table}${where}`;

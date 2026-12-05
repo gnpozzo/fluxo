@@ -4,14 +4,14 @@ Fluxo organiza movimientos, tarjetas, gastos compartidos, ahorro e inversiones e
 
 ## Estado de esta versión
 
-Versión **6.7.1**, correcciones responsive para celular y tablet del 4 de diciembre de 2026.
+Versión **6.8.0**, ahorro mensual y circuitos de fondos de inversiones, del 4 de diciembre de 2026.
 
 - Corregidos aislamiento por usuario, referencias cruzadas y permisos/RPC de Supabase.
 - Escrituras web transaccionales, rollback e idempotencia; cuotas y pagos separados por moneda.
 - Eliminadas reparaciones automáticas al consultar datos y cotizaciones ficticias.
 - Caché y contexto de IA por usuario, HTML sanitizado y módulos cargados bajo demanda.
 - Migraciones **20261005192629** y **20261006120000** aplicadas a Supabase. La segunda agrega metadatos de cuotas y conserva descripciones/importes existentes.
-- 31 pruebas automatizadas y 32 verificaciones PostgreSQL aprobadas. Fixtures descartadas por rollback.
+- 37 pruebas automatizadas. Integración PostgreSQL con fixtures descartadas por rollback; ver evidencia de la versión al final de la documentación maestra.
 - 10 comprobaciones HTTP en producción aprobadas: autenticación, alta, replay, conflicto, consulta y borrado. Cuenta QA y registros eliminados.
 - Navegador: login, siete módulos y CSP; cinco secciones a 1440, 1024, 768 y 390 px; cinco formularios móviles; monedas y cálculo por porcentaje con API simulada.
 - Build correcto; JavaScript principal **171 kB**, antes 585 kB. Vendors y módulos se descargan por separado.
@@ -26,6 +26,15 @@ La conexión restringida, CRON_SECRET y SUPABASE_URL están configurados como se
 - Resultado operativo sin duplicar pagos de tarjeta ni sumar transferencias como ingresos/consumo. La IA usa las mismas reglas.
 - Tarjetas proyecta vencimientos registrados; cuotas una sola vez y recurrentes futuros estimados, con filtros sobre el detalle completo. No inventa impuestos.
 - Metas y límites guardados por ámbito/moneda en servidor, recuperables en PC/celular. El margen del plan no representa saldo bancario disponible.
+
+## Ahorro mensual y fondos del bróker
+
+- Ahorro permite configurar un objetivo para la cuenta, mes y moneda seleccionados. Se guarda en el plan sin crear depósitos ni cambiar sus presupuestos o simulaciones.
+- Neto del mes muestra ingresos menos consumo, menos el flujo neto a ahorro/inversiones y el aporte pendiente del objetivo. Los depósitos ya registrados cubren el objetivo; los retiros a cuenta corriente liberan margen sin volver a exigir el aporte realizado.
+- En Ahorro, la contraparte puede ser cuenta corriente o Inversiones. Transferir una alcancía al bróker reduce la alcancía, sin descontar otra vez del margen de cuenta.
+- En Inversiones, separar fondeos/retiros de compras/ventas. Las compras permiten elegir fondos ya depositados o salida directa de cuenta. Vender deja el dinero dentro del bróker; solo registrar el retiro lo devuelve al margen corriente.
+- ARS y USD se calculan por separado. Los ahorros nuevos guardan importe y moneda nativos; los antiguos se normalizan al consultar su operación de origen, sin reescribirlos.
+- No hay migración ni ajuste automático de movimientos históricos. Las compras antiguas sin origen indicado conservan su salida de cuenta; las ventas antiguas ya no se interpretan como retiros hacia cuenta corriente. Los registros no verifican el saldo bancario o de caja del bróker ni ejecutan órdenes o transferencias.
 
 ## Interfaz multiplataforma
 

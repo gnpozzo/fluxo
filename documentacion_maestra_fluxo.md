@@ -1,6 +1,6 @@
 # Documentación maestra de Fluxo
 
-Actualizada el **4 de diciembre de 2026**, Argentina. Versión **6.7.1**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
+Actualizada el **4 de diciembre de 2026**, Argentina. Versión **6.8.0**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
 
 ## Estado y alcance actuales
 
@@ -593,3 +593,28 @@ Menú móvil con un único logo, cierre propio, Escape, cierre por fondo y foco 
 Grillas de indicadores con columnas flexibles para tablet y una columna en celular; cifras grandes y descripciones extensas respetan los límites. Búsqueda y filtros reciben posiciones separadas; importes y estados conservan su alineación en filas. En móvil, flechas de carrusel debajo del plástico para que el conjunto no desborde los paneles. Las vistas y cálculos financieros no cambian.
 
 Verificación: cinco módulos en 1440/1024/768/390 px; casos con montos familiares y textos largos en 320/360/390/412/600/768/820/1024/1440 px; emulación móvil táctil 412 px y DPR 3; prueba de un solo logo, foco, cierre y temas. Se conservan los checks funcionales de filtros cruzados, planificación, pagos y formularios. Las pruebas de navegador son emuladas, no una certificación en dispositivos físicos.
+
+
+## Ahorro e inversiones — 6.8.0, 4 de diciembre de 2026
+
+Se integró el borrador aportado por el usuario en `Fluxo-ahorro-Codex.zip`, basado en `611b7f7`, con revisión adicional de moneda nativa, paginación de ahorros, invalidación de caché, consistencia del asistente y tendencia del neto mensual.
+
+### Criterios contables
+
+- `savingAvailability`: pendiente = máximo(objetivo − aportes registrados, 0); neto apartado = salidas corrientes − retornos corrientes; margen mensual = resultado operativo − neto apartado − pendiente. Los retiros no vuelven a exigir el objetivo ya cubierto por aportes. El plan resta además presupuestos variables no consumidos y, por separado, simulaciones.
+- Rutas explícitas en `medio_pago`: `Ahorro ↔ bróker`, `Dentro del bróker`, `Cuenta corriente ↔ bróker`. No requieren nuevas columnas. Compras con fondos del bróker y ventas internas no afectan el margen de cuenta. El retiro explícito sí lo incrementa.
+- `reserveOnly` modifica solo la reserva del mes/cuenta/moneda. Conserva ingresos previstos, presupuestos, escenarios y demás preferencias. El objetivo no se incorpora al acumulado de alcancías.
+- Transferencias de alcancía a bróker validan propiedad, cuenta, moneda y saldo de la alcancía hasta la fecha; lecturas paginadas. La transacción por usuario evita escrituras parciales y carreras con operaciones simultáneas de la aplicación.
+- Los ahorros nuevos se registran en moneda nativa. `normalizeFinancialAmounts` obtiene importe y moneda de su fuente para mostrar ahorros históricos convertidos, sin persistir correcciones. También conserva la normalización de inversiones USD.
+- Resumen, proyección y contexto de Gemini comparten el cálculo de ahorro. Las tendencias del neto comparan el margen de ambos períodos; el gráfico de flujo operativo conserva ingresos menos consumo.
+
+### Compatibilidad y límites
+
+No se migran ni modifican datos reales. Las compras históricas sin ruta explícita siguen contando como salida directa; las ventas históricas se consideran caja dentro del bróker. No se infieren retiros ni se materializan objetivos como depósitos. Los fondeos y retiros nuevos son registros, sin ejecución bancaria y sin conciliación automática o validación de efectivo total del bróker. Los saldos ARS y USD no se mezclan.
+
+### Validación de 6.8.0
+
+- 37 pruebas Node aprobadas y sintaxis válida en 115 archivos JavaScript.
+- 46 comprobaciones PostgreSQL aprobadas en una transacción externa revertida: objetivo sin alterar el resto del plan, saldo de alcancía, creación/edición en USD, normalización histórica y recorrido ahorro → bróker → compra → venta → retiro.
+- Navegador con identidad sintética y API simulada: objetivo mensual conservando presupuestos, alta de retiro del bróker, formularios, navegación, CSP y pruebas responsive existentes, sin errores JavaScript.
+- Build de producción correcto y auditoría de dependencias sin vulnerabilidades reportadas. No se ejecutaron migraciones ni cambios de movimientos reales como parte de esta versión.

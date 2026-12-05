@@ -1,4 +1,4 @@
-import { normalizeInvestmentAmounts } from '../api_lib/financial-read.js';
+import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 import { readAll } from '../api_lib/read-all.js';
 import { planMonth, rollingMonths } from '../shared/financial-model.js';
@@ -24,7 +24,7 @@ export default async function handler(req,res) {
     if(profileError || logError) throw profileError || logError;
     const plans=profile?.preferencias?.financial_plans || {};
     const rows=await readAll(()=>db.from('movimientos').select('*, categorias(nombre)').eq('user_id',userId).in('id_cuenta_principal',selected.map(a=>a.id_cuenta_principal)).gte('fecha',mes+'-01').lte('fecha',monthBounds(months.at(-1))[1]).order('fecha').order('id_movimiento'));
-    await normalizeInvestmentAmounts(db,rows,userId);
+    await normalizeFinancialAmounts(db,rows,userId);
     const state=logs?.[0]?.contexto || {};
     rows.forEach(r=>{r.pagado=!!state[r.id_movimiento]?.pagado;});
     const byAccount=selected.map(account=>({...account,months:months.map(month=>{

@@ -5,7 +5,8 @@ import { rollingMonths } from '../shared/financial-model.js';
 export default async function handler(req,res) {
   const db=getSupabaseClient(req),userId=req.user.id;
   const body=req.body?.args?.[0] || req.body || {};
-  const {cuenta,mes,moneda='ARS',plan={},repeat=1}=body;
+  const {cuenta,mes,moneda='ARS',plan={},repeat=1,reserveOnly=false}=body;
+  if(reserveOnly && repeat!==1) throw inputError('Solo se puede cambiar el ahorro del mes seleccionado.');
   if(!['ARS','USD'].includes(moneda) || ![1,3,6,12].includes(repeat)) throw inputError('Período o moneda inválidos.');
   const months=rollingMonths(mes,repeat);
   const {data:account,error}=await db.from('cuentas_principales').select('id_cuenta_principal').eq('user_id',userId).eq('id_cuenta_principal',cuenta).maybeSingle();
@@ -25,7 +26,10 @@ export default async function handler(req,res) {
   const {data:profile,error:profileError}=await db.from('perfiles_usuario').select('preferencias').eq('id',userId).maybeSingle();
   if(profileError) throw profileError;
   const preferences=profile?.preferencias || {},plans={...(preferences.financial_plans||{})};
-  for(const month of months) plans[`${cuenta}:${moneda}:${month}`]={...clean,scenarios:month===mes?scenarios:[]};
+  for(const month of months) {
+    const key=`${cuenta}:${moneda}:${month}`;
+    plans[key]=reserveOnly ? {...(plans[key] || {}),reserve:clean.reserve} : {...clean,scenarios:month===mes?scenarios:[]};
+  }
   const result=await db.from('perfiles_usuario').upsert({id:userId,preferencias:{...preferences,financial_plans:plans},updated_at:new Date().toISOString()},{onConflict:'id'});
   if(result.error) throw result.error;
   return res.status(200).json({success:true});

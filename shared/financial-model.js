@@ -12,6 +12,35 @@ export function financialKind(row) {
   return row.tipo_mov === 'INGRESO' ? 'INCOME' : 'EXPENSE';
 }
 
+// Explicit ledger routes carry no new schema. They describe money already moved,
+// not an instruction to move funds. Legacy purchases remain current-account funded.
+export const CASH_ROUTES = Object.freeze({
+  SAVINGS_BROKER: 'Ahorro ↔ bróker',
+  BROKER_INTERNAL: 'Dentro del bróker',
+  BROKER_CASH: 'Cuenta corriente ↔ bróker',
+});
+
+export function cashDirection(row, kind = financialKind(row)) {
+  if (kind === 'SAVING' && row.medio_pago !== CASH_ROUTES.SAVINGS_BROKER)
+    return row.tipo_mov === 'EGRESO' ? -1 : 1;
+  if (kind === 'INVESTMENT') {
+    if (row.medio_pago === CASH_ROUTES.BROKER_INTERNAL) return 0;
+    if (row.tipo_mov === 'EGRESO') return -1;
+    // Selling a security doesn't release cash to the current account.
+    if (row.medio_pago === CASH_ROUTES.BROKER_CASH) return 1;
+  }
+  return 0;
+}
+
+export function savingAvailability(summary, target = 0) {
+  const goal = Math.max(0, Number(target) || 0);
+  const scheduledRemainder = money(Math.max(0, goal - summary.reservas));
+  const netMoved = money(summary.reservas - summary.retiros);
+  return { ahorroPrevisto: money(goal), ahorroPendiente: scheduledRemainder,
+    ahorroNeto: netMoved, reservaPrevista: money(netMoved + scheduledRemainder),
+    disponible: money(summary.resultado - netMoved - scheduledRemainder) };
+}
+
 export function certainty(row, today = todayArgentina()) {
   if (row.pagado) return 'COMMITTED';
   if (row.projection_source) return row.projection_source;
@@ -32,7 +61,8 @@ export function summarize(rows, currency = 'ARS') {
       result[row.pagado ? 'egresosSaldados' : 'egresosPendientes'] += amount;
     } else {
       result.transferencias += amount;
-      if (kind === 'SAVING' || kind === 'INVESTMENT') result[row.tipo_mov === 'EGRESO' ? 'reservas' : 'retiros'] += amount;
+      const direction = cashDirection(row, kind);
+      if (direction !== 0) result[direction < 0 ? 'reservas' : 'retiros'] += amount;
     }
   }
   result.resultado = result.ingresos - result.egresos;
@@ -80,9 +110,10 @@ export function planMonth(rows, plan = {}, currency = 'ARS', today = todayArgent
   });
   const budgetRemaining = money(budgets.reduce((n, b) => n + b.remaining, 0));
   const income = Math.max(actual.ingresos, Number(plan.income || 0));
-  const reserve = Math.max(actual.reservas - actual.retiros, Number(plan.reserve || 0), 0);
+  const availability = savingAvailability(actual, plan.reserve);
+  const reserve = availability.reservaPrevista;
   const scenarios = money((plan.scenarios || []).reduce((n, s) => n + Number(s.amount || 0), 0));
-  return { ...actual, comprometido: money(actual.egresos - estimated), estimado: money(estimated),
+  return { ...actual, ...availability, comprometido: money(actual.egresos - estimated), estimado: money(estimated),
     presupuestado: budgetRemaining, budgets, ingresosPrevistos: money(income), reservaPrevista: money(reserve),
     escenarios: scenarios, resultadoPrevisto: money(income - actual.egresos - budgetRemaining),
     margenPlanificado: money(income - actual.egresos - budgetRemaining - reserve),

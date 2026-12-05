@@ -192,3 +192,16 @@ Menú móvil con un único logo, cierre propio, Escape, cierre por fondo y foco 
 Grillas de indicadores con columnas flexibles para tablet y una columna en celular; cifras grandes y descripciones extensas respetan los límites. Búsqueda y filtros reciben posiciones separadas; importes y estados conservan su alineación en filas. En móvil, flechas de carrusel debajo del plástico para que el conjunto no desborde los paneles. Las vistas y cálculos financieros no cambian.
 
 Verificación: cinco módulos en 1440/1024/768/390 px; casos con montos familiares y textos largos en 320/360/390/412/600/768/820/1024/1440 px; emulación móvil táctil 412 px y DPR 3; prueba de un solo logo, foco, cierre y temas. Se conservan los checks funcionales de filtros cruzados, planificación, pagos y formularios. Las pruebas de navegador son emuladas, no una certificación en dispositivos físicos.
+
+
+## Ahorro mensual y circuitos de inversiones (6.8.0)
+
+En **Ahorro → Configurar ahorro mensual**, elegí cuánto querés apartar en la cuenta, mes y moneda actuales. El objetivo reduce el margen del mes, pero el dinero aparece en las alcancías recién cuando registrás el depósito. Cambiar este objetivo conserva los presupuestos y simulaciones del plan.
+
+Para invertir dinero que ya estaba en una alcancía, registrá un **Retiro** en Ahorro y elegí **Inversiones (saldo del bróker)** como contraparte. En Inversiones, registrá la compra con origen **Saldo ya depositado en el bróker**. Así no se descuenta el mismo dinero dos veces. La operación inversa es un depósito en Ahorro desde Inversiones.
+
+Si transferiste dinero directamente de cuenta al bróker, usá **Inversiones → Transferencias del bróker → Registrar fondeo o retiro**. Después registrá las compras con saldo del bróker. Usá **Directo desde cuenta corriente** solo para una compra cuyo fondeo no hayas registrado por separado.
+
+Una venta deja dinero en el bróker. Para reflejar su retorno a la cuenta, registrá un **Retiro** del bróker. Esos retornos liberan margen y no se cuentan como sueldo ni como ingresos por ventas de servicios. Son registros de operaciones que ya hiciste; Fluxo no mueve dinero.
+
+El neto mensual descuenta el flujo real a ahorro/inversiones y la parte del objetivo aún por aportar. Cada moneda tiene su propio cálculo. El acumulado de una alcancía depende de todos sus depósitos y retiros registrados hasta el mes seleccionado.

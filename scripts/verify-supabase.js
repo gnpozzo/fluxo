@@ -12,6 +12,10 @@ import updateMovimiento from '../api_controllers/updateMovimiento.js';
 import createMovimientosBatch from '../api_controllers/createMovimientosBatch.js';
 import createAhorro from '../api_controllers/createAhorro.js';
 import deleteAhorro from '../api_controllers/deleteAhorro.js';
+import updateAhorro from '../api_controllers/updateAhorro.js';
+import { CASH_ROUTES, planMonth } from '../shared/financial-model.js';
+import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
+import { TransactionQuery } from '../api_lib/transaction.js';
 import createInversion from '../api_controllers/createInversion.js';
 import deleteInversion from '../api_controllers/deleteInversion.js';
 import createConsumoTC from '../api_controllers/createConsumoTC.js';
@@ -29,7 +33,9 @@ try {
   await client.query('INSERT INTO auth.users(id,raw_user_meta_data) VALUES($1,$3),($2,$3)',[user,other,'{}']);
   const account=(await client.query('SELECT id_cuenta_principal FROM public.cuentas_principales WHERE user_id=$1',[user])).rows[0].id_cuenta_principal;
   const second=(await client.query('SELECT id_cuenta_principal FROM public.cuentas_principales WHERE user_id=$1',[other])).rows[0].id_cuenta_principal;
-  const sub=(await client.query('SELECT id_subcuenta FROM public.ahorro_subcuentas WHERE user_id=$1 LIMIT 1',[user])).rows[0].id_subcuenta;
+  const sub=(await client.query("SELECT id_subcuenta FROM public.ahorro_subcuentas WHERE user_id=$1 AND moneda='ARS' LIMIT 1",[user])).rows[0].id_subcuenta;
+  const usdSub=crypto.randomUUID();
+  await client.query("INSERT INTO public.ahorro_subcuentas(id_subcuenta,id_cuenta_principal,user_id,nombre,moneda) VALUES($3,$1,$2,'QA dólares','USD')",[account,user,usdSub]);
   const connection={async query(sql,values){if(sql==='BEGIN')sql='SAVEPOINT operation';else if(sql==='COMMIT')sql='RELEASE SAVEPOINT operation';else if(sql==='ROLLBACK')sql='ROLLBACK TO SAVEPOINT operation';else if(sql==='RESET ROLE')sql='SET LOCAL ROLE postgres';return client.query(sql,values);},release(){}};
   const pool={connect:async()=>connection};
   const run=async(handler,body,key=crypto.randomUUID())=>{
@@ -44,7 +50,7 @@ try {
   res=await run(createMovimiento,mov,key);assert.equal(res.code,200);assert.equal(await count('movimientos'),3);assertions++;
   assert.deepEqual((await client.query('SELECT fecha::text FROM public.movimientos WHERE user_id=$1 ORDER BY fecha',[user])).rows.map(r=>r.fecha),['2026-01-31','2026-02-28','2026-03-31']);assertions++;
   const before=await count('movimientos');res=await run(createAhorro,{idCuenta:account,idSubcuenta:crypto.randomUUID(),fecha:'2026-10-05',importe:100,moneda:'ARS'});assert.equal(res.body.success,false);assert.equal(await count('movimientos'),before);assertions++;
-  res=await run(createAhorro,{idCuenta:account,idSubcuenta:sub,fecha:'2026-10-05',importe:100,moneda:'USD',tipoCambio:1200});assert.equal(res.code,200,JSON.stringify(res.body));const savingsId=res.body.data.id_ahorro;assertions++;
+  res=await run(createAhorro,{idCuenta:account,idSubcuenta:usdSub,fecha:'2026-10-05',importe:100,moneda:'USD',tipoCambio:1200});assert.equal(res.code,200,JSON.stringify(res.body));const savingsId=res.body.data.id_ahorro;assertions++;
   res=await run(deleteAhorro,{id_ahorro:savingsId});assert.equal(res.code,200,JSON.stringify(res.body));assert.equal(await count('ahorros'),0);assert.equal(await count('movimientos'),before);assertions++;
   res=await run(createMovimientosBatch,{movimientos:[{...mov,tipoConsumo:'COMUN'},{...mov,idCuenta:second}]});assert.equal(res.body.success,false);assert.equal(await count('movimientos'),before);assertions++;
   const cardId=crypto.randomUUID();res=await run(saveTarjeta,{id_tarjeta:cardId,nombre:'QA Card',id_cuenta_principal:account,activa:true,fecha_vencimiento_actual:'2026-02-28',total_resumen_ars:100,total_resumen_usd:10});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
@@ -105,6 +111,37 @@ try {
   const prefs=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias;
   assert.equal(prefs.financial_plans[account+':ARS:2026-12'].scenarios[0].amount,50);assert.deepEqual(prefs.financial_plans[account+':ARS:2027-01'].scenarios,[]);assertions++;
   res=await run(savePlan,{cuenta:second,mes:'2026-12',plan:{income:100}});assert.equal(res.code,403);assertions++;
+  // Savings → broker → buy → sell must never deduct the same principal twice.
+  const savingBase={idCuenta:account,idSubcuenta:sub,fecha:'2028-01-01',moneda:'ARS',importe:800,descripcion:'QA routed savings'};
+  res=await run(createAhorro,{...savingBase,tipo_transfer:'DEPOSITO'});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
+  const savedId=res.body.data.id_ahorro;
+  const routed={...savingBase,fecha:'2028-01-02',tipo_transfer:'RETIRO',viaBroker:true,importe:801};
+  res=await run(createAhorro,routed);assert.equal(res.code,400);assertions++;
+  res=await run(createAhorro,{...routed,importe:500});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
+  const routedId=res.body.data.id_ahorro;
+  res=await run(updateAhorro,{original:{id:routedId},data:{...routed,importe:900}});assert.equal(res.code,400);assertions++;
+  const source=(await client.query('SELECT importe FROM public.ahorros WHERE id_ahorro=$1',[routedId])).rows[0];assert.equal(Number(source.importe),500);assertions++;
+  res=await run(createInversion,{idCuenta:account,fecha:'2028-01-03',tipoOp:'COMPRA',fondos:'BROKER',ticker:'QAROUTE',cantidad:5,precio:100,moneda:'ARS'});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
+  res=await run(createInversion,{idCuenta:account,fecha:'2028-01-04',tipoOp:'VENTA',ticker:'QAROUTE',cantidad:5,precio:120,moneda:'ARS'});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
+  let cashRows=(await client.query("SELECT * FROM public.movimientos WHERE user_id=$1 AND fecha BETWEEN '2028-01-01' AND '2028-01-31'",[user])).rows;
+  const income={tipo_mov:'INGRESO',importe:2000,moneda:'ARS'};
+  assert.equal(planMonth([income,...cashRows],{reserve:800}).margenPlanificado,1200);assertions++;
+  res=await run(createInversion,{idCuenta:account,fecha:'2028-01-05',tipoOp:'RETIRO',importe:100,moneda:'ARS'});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
+  cashRows=(await client.query("SELECT * FROM public.movimientos WHERE user_id=$1 AND fecha BETWEEN '2028-01-01' AND '2028-01-31'",[user])).rows;
+  assert.equal(planMonth([income,...cashRows],{reserve:800}).margenPlanificado,1300);assert.equal(cashRows.find(r=>r.id_transfer_ahorro===routedId).medio_pago,CASH_ROUTES.SAVINGS_BROKER);assertions++;
+  res=await run(savePlan,{cuenta:account,mes:'2026-12',reserveOnly:true,plan:{reserve:300}});assert.equal(res.code,200,JSON.stringify(res.body));
+  const updatedPrefs=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias;
+  assert.equal(updatedPrefs.financial_plans[account+':ARS:2026-12'].income,1000);assert.equal(updatedPrefs.financial_plans[account+':ARS:2026-12'].reserve,300);assertions++;
+  res=await run(createAhorro,{...savingBase,idSubcuenta:usdSub,moneda:'USD',importe:50});assert.equal(res.code,200,JSON.stringify(res.body));
+  const usdSaving=res.body.data.id_ahorro;
+  let dollar=(await client.query('SELECT * FROM public.movimientos WHERE id_transfer_ahorro=$1',[usdSaving])).rows[0];assert.equal(dollar.moneda,'USD');assert.equal(Number(dollar.importe),50);assertions++;
+  // Simulate the old converted representation; reads restore native USD only.
+  await client.query("UPDATE public.movimientos SET moneda='ARS',importe=60000 WHERE id_transfer_ahorro=$1",[usdSaving]);
+  dollar=(await client.query('SELECT * FROM public.movimientos WHERE id_transfer_ahorro=$1',[usdSaving])).rows[0];
+  await normalizeFinancialAmounts({from:table=>new TransactionQuery({client},table)},[dollar],user);
+  assert.equal(dollar.moneda,'USD');assert.equal(dollar.importe,50);assertions++;
+  res=await run(updateAhorro,{original:{id:usdSaving},data:{...savingBase,idSubcuenta:usdSub,moneda:'USD',importe:60}});assert.equal(res.code,200,JSON.stringify(res.body));
+  dollar=(await client.query('SELECT * FROM public.movimientos WHERE id_transfer_ahorro=$1',[usdSaving])).rows[0];assert.equal(dollar.moneda,'USD');assert.equal(Number(dollar.importe),60);assertions++;
   console.log(`PASS: ${assertions} PostgreSQL integration assertions. Fixtures are rolled back.`);
 } finally {
   try{await client.query('ROLLBACK');}finally{await client.end();}

@@ -1,4 +1,5 @@
 const mounted = new WeakMap();
+let plannerModal;
 
 export function mountPlanner(root) {
   if (mounted.has(root) && root.contains(mounted.get(root))) return;
@@ -39,9 +40,9 @@ export function mountPlanner(root) {
     if(scope.value==='ALL' || !response) return;
     const account=response.accounts?.find(a=>a.id_cuenta_principal===scope.value),old=account?.months.find(m=>m.mes===month)?.plan || {};
     const categories=(window._appCategorias||[]).filter(c=>c.tipo_mov==='EGRESO' && !['CAT_PAGO_TC','CAT_AHORRO','CAT_INVERSION','CAT_REINTEGRO_TC'].includes(c.id_categoria));
-    const modal=new App.Modal('modal-financial-plan');
+    const modal=plannerModal ||= new App.Modal('modal-financial-plan');
     modal.open({titulo:`Plan · ${account?.nombre||''} · ${App.Utils.formatearMes(month)}`,size:'lg',confirmLabel:'Guardar plan',
-      body:`<form class="planning-form"><p class="planning-note">Importes en ${App.Store.globalCurrency||'ARS'}. Estos valores planifican; no crean movimientos.</p><div class="planning-fields"><label>Ingreso mensual previsto<input class="input" name="income" type="number" min="0" step="0.01" value="${Number(old.income||0)}"></label><label>Dinero a reservar<input class="input" name="reserve" type="number" min="0" step="0.01" value="${Number(old.reserve||0)}"></label><label>Aplicar presupuesto e ingresos<select class="input" name="repeat"><option value="1">Solo este mes</option><option value="3">Este mes y 2 siguientes</option><option value="6">Este mes y 5 siguientes</option><option value="12">Este mes y 11 siguientes</option></select></label></div><p class="planning-note">Ingresos: se usa el mayor entre lo registrado y lo previsto. Reserva: se descuenta una sola vez, considerando aportes ya registrados. Los gastos que ya existen consumen el presupuesto de su categoría.</p><h3>Presupuesto por categoría</h3><div class="planning-budget-rows"></div><button type="button" class="btn btn-outline btn-sm planning-add-budget">Agregar categoría</button><h3>Simulaciones de este mes</h3><p class="planning-note">Probá una compra o cuota adicional sin alterar tus gastos. Las simulaciones no se repiten a otros meses.</p><div class="planning-scenario-rows"></div><button type="button" class="btn btn-outline btn-sm planning-add-scenario">Agregar simulación</button></form>`,
+      body:`<form class="planning-form"><p class="planning-note">Importes en ${App.Store.globalCurrency||'ARS'}. Estos valores planifican; no crean movimientos.</p><div class="planning-fields"><label>Ingreso mensual previsto<input class="input" name="income" type="number" min="0" step="0.01" value="${Number(old.income||0)}"></label><label>Dinero a reservar<input class="input" name="reserve" type="number" min="0" step="0.01" value="${Number(old.reserve||0)}"></label><label>Aplicar presupuesto e ingresos<select class="input" name="repeat"><option value="1">Solo este mes</option><option value="3">Este mes y 2 siguientes</option><option value="6">Este mes y 5 siguientes</option><option value="12">Este mes y 11 siguientes</option></select></label></div><p class="planning-note">Ingresos: se usa el mayor entre lo registrado y lo previsto. Ahorro: los aportes cubren lo previsto y los retiros a cuenta corriente devuelven disponible. Los gastos que ya existen consumen el presupuesto de su categoría.</p><h3>Presupuesto por categoría</h3><div class="planning-budget-rows"></div><button type="button" class="btn btn-outline btn-sm planning-add-budget">Agregar categoría</button><h3>Simulaciones de este mes</h3><p class="planning-note">Probá una compra o cuota adicional sin alterar tus gastos. Las simulaciones no se repiten a otros meses.</p><div class="planning-scenario-rows"></div><button type="button" class="btn btn-outline btn-sm planning-add-scenario">Agregar simulación</button></form>`,
       onConfirm:async()=>{
         const form=modal.el.querySelector('form');if(!form.reportValidity())return;
         const fields=new FormData(form);
@@ -49,7 +50,7 @@ export function mountPlanner(root) {
         const scenarios=[...form.querySelectorAll('[data-scenario-row]')].map(row=>({description:row.querySelector('input[type=text]').value,amount:Number(row.querySelector('input[type=number]').value)}));
         if(new Set(budgets.map(b=>b.category)).size!==budgets.length){App.Toast.warning('Cada categoría debe aparecer una sola vez.');return;}
         await App.API.fetch('/api/admin_saveFinancialPlan',{body:{cuenta:account.id_cuenta_principal,mes:month,moneda:response.moneda,repeat:Number(fields.get('repeat')),plan:{income:Number(fields.get('income')),reserve:Number(fields.get('reserve')),budgets,scenarios}}});
-        App.API.invalidatePattern('FinancialPlan');modal.close();App.Toast.success('Plan guardado. Los movimientos reales no cambiaron.');await load();
+        App.API.invalidatePattern('FinancialPlan');App.API.invalidatePattern('getDashboardData');modal.close();App.Events.emit('data:changed');App.Toast.success('Plan guardado. Los movimientos reales no cambiaron.');await load();
       }});
     function addBudget(budget={}) {
       const row=document.createElement('div');row.className='planning-entry';row.dataset.budgetRow='';

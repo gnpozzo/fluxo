@@ -1,3 +1,5 @@
+import { CASH_ROUTES } from '../shared/financial-model.js';
+import { inputError } from '../api_lib/validation.js';
 import { holdings } from '../shared/finance.js';
 import { bookingRate } from '../api_lib/exchange.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
@@ -29,7 +31,23 @@ export default async function handler(req, res) {
       return res.status(403).json({ success: false, error: 'Acceso denegado: La cuenta no pertenece al usuario autenticado.' });
     }
 
-    const { tipoOp, fecha, moneda } = operacionData;
+    const { tipoOp, fecha, moneda = 'ARS' } = operacionData;
+    if (!['COMPRA','VENTA','FONDEO','RETIRO'].includes(tipoOp)) throw inputError('Tipo de operación inválido.');
+    if (tipoOp === 'FONDEO' || tipoOp === 'RETIRO') {
+      const importe = Number(operacionData.importe);
+      if (!Number.isFinite(importe) || importe <= 0) throw inputError('Ingresá un importe válido.');
+      const idMovimiento = crypto.randomUUID();
+      const {error} = await supabase.from('movimientos').insert({
+        id_movimiento:idMovimiento,id_cuenta_principal:idCuenta,user_id:userId,fecha,moneda,importe,
+        id_categoria:'CAT_INVERSION',tipo_mov:tipoOp==='FONDEO'?'EGRESO':'INGRESO',
+        descripcion:tipoOp==='FONDEO'?'Fondeo del bróker desde cuenta corriente':'Retiro del bróker a cuenta corriente',
+        medio_pago:CASH_ROUTES.BROKER_CASH
+      });
+      if (error) throw error;
+      return res.status(200).json({success:true,data:{id_movimiento:idMovimiento}});
+    }
+    if (operacionData.fondos && !['CORRIENTE','BROKER'].includes(operacionData.fondos)) throw inputError('Origen de fondos inválido.');
+    const internal = tipoOp === 'VENTA' || operacionData.fondos === 'BROKER';
 
     const ticker = (operacionData.ticker || 'ACTIVO').toUpperCase().trim();
     const cantidad = Number(operacionData.cantidad) || 0;
@@ -61,7 +79,7 @@ export default async function handler(req, res) {
       tipo_mov: tipo_mov_principal,
       descripcion: desc_principal,
       importe: cantidad * precio,
-      medio_pago: 'Broker',
+      medio_pago: internal ? CASH_ROUTES.BROKER_INTERNAL : CASH_ROUTES.BROKER_CASH,
       id_transfer_inversion: idInversion,
       moneda: moneda
     });

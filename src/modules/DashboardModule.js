@@ -279,11 +279,11 @@ export class DashboardModule extends BaseModule {
     const rate = App.Store.exchangeRate || null;
 
     if (saldoValEl) {
-      saldoValEl.textContent = format(kpis.resultado);
-      saldoValEl.classList.toggle('negativo', kpis.resultado < 0);
+      saldoValEl.textContent = format(kpis.disponible ?? kpis.resultado);
+      saldoValEl.classList.toggle('negativo', (kpis.disponible ?? kpis.resultado) < 0);
     }
 
-    if(convValEl) convValEl.textContent='Resultado de ingresos y consumo · no es saldo bancario';
+    if(convValEl) convValEl.textContent = 'Apartado neto: ' + format(kpis.ahorroNeto ?? 0) + ' · Por apartar: ' + format(kpis.ahorroPendiente ?? 0);
     if (breakdownIngresosEl) {
       breakdownIngresosEl.textContent = format(kpis.ingresos);
     }
@@ -310,8 +310,9 @@ export class DashboardModule extends BaseModule {
     const balTrendEl = document.getElementById('dash-balance-trend');
     if (balTrendEl) {
       if (prev && typeof prev.balance === 'number' && prev.balance !== 0) {
-        const diff = (kpis.resultado || 0) - prev.balance;
-        const pct = Math.abs(prev.balance) > 0 ? Math.min(Math.abs((diff / prev.balance) * 100), 999).toFixed(1) : 0;
+        const previous = prev.disponible ?? prev.balance;
+        const diff = (kpis.disponible ?? kpis.resultado ?? 0) - previous;
+        const pct = Math.abs(previous) > 0 ? Math.min(Math.abs((diff / previous) * 100), 999).toFixed(1) : 0;
         const isUp = diff >= 0;
         balTrendEl.className = `finset-trend-pill ${isUp ? 'trend-up' : 'trend-down'}`;
         balTrendEl.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="${isUp ? '18 15 12 9 6 15' : '6 9 12 15 18 9'}"/></svg><span>${isUp ? '+' : '-'}${pct}%</span>`;
@@ -406,6 +407,7 @@ export class DashboardModule extends BaseModule {
                 </div>
               </div>
               <div class="finset-kpi-value" id="dash-saldo-val">$ 0,00</div>
+              <span class="finset-kpi-subtext" id="dash-conversion-val">Disponible después de apartar el ahorro</span>
               <div class="finset-goal-progress-wrap" id="dash-balance-goal-progress-wrap" style="margin: 6px 0 8px; cursor: pointer;" title="Configurar objetivo de ahorro / margen libre mensual">
                 <div class="finset-goal-progress-bar">
                   <div class="finset-goal-progress-fill" id="dash-balance-goal-progress-fill" style="width: 0%; background: var(--verde);"></div>
@@ -1288,7 +1290,7 @@ export class DashboardModule extends BaseModule {
 
   #updateBalanceGoalProgress() {
     const meta = this.#getMetaAhorro();
-    const saldoNeto = Number(this.#kpisData?.resultado ?? 0);
+    const saldoNeto = Number(this.#kpisData?.disponible ?? this.#kpisData?.resultado ?? 0);
     const ingresos = Number(this.#kpisData?.ingresos ?? 0);
 
     // Meta mensual libre: si el usuario fijó metaAhorroMensual o margenLibreMensual, usarlo; de lo contrario usar un objetivo sugerido (20% de ingresos o montoObjetivo mensualizado)

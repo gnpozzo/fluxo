@@ -1,3 +1,4 @@
+import { CASH_ROUTES } from '../shared/financial-model.js';
 import { readAll } from '../api_lib/read-all.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 import { resolveUserCuenta } from '../api_lib/auth.js';
@@ -30,11 +31,11 @@ export default async function handler(req, res) {
 
     const {data:subcuentas,error:subError}=await supabase.from('ahorro_subcuentas').select('*').eq('id_cuenta_principal',cuenta).eq('user_id',userId);
     if(subError) throw subError;
-    const rows=await readAll(()=>supabase.from('ahorros').select('*, movimientos!inner(id_cuenta_principal)').eq('user_id',userId).eq('movimientos.id_cuenta_principal',cuenta).lte('fecha',fechaFin).order('fecha').order('id_ahorro'));
+    const rows=await readAll(()=>supabase.from('ahorros').select('*, movimientos!inner(id_cuenta_principal,medio_pago)').eq('user_id',userId).eq('movimientos.id_cuenta_principal',cuenta).lte('fecha',fechaFin).order('fecha').order('id_ahorro'));
     let arsTotal=0,usdTotal=0;
     for(const row of rows){const value=Number(row.importe)*(row.tipo_transfer==='DEPOSITO'?1:-1);if(row.moneda==='USD')usdTotal+=value;else arsTotal+=value;}
     const subcuentaNames=new Map((subcuentas || []).map(subcuenta=>[subcuenta.id_subcuenta,subcuenta.nombre]));
-    const transferenciasHistoricas=rows.map(a=>({...a,subcuenta_nombre:subcuentaNames.get(a.id_subcuenta)||'General',tipo_mov:a.tipo_transfer}));
+    const transferenciasHistoricas=rows.map(a=>({...a,subcuenta_nombre:subcuentaNames.get(a.id_subcuenta)||'General',tipo_mov:a.tipo_transfer,viaBroker:a.movimientos?.medio_pago===CASH_ROUTES.SAVINGS_BROKER}));
     const transferencias=transferenciasHistoricas.filter(a=>a.fecha>=fechaInicio);
     return res.status(200).json({success:true,kpis:{arsTotal,usdTotal,consolidadoArs:usdTotal===0?arsTotal:null},subcuentas:subcuentas||[],transferencias,transferenciasHistoricas});
 

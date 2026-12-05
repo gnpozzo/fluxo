@@ -23,6 +23,7 @@ export class AhorroModule extends BaseModule {
 
   #modal              = null;
   #vistaActual        = 'ARS'; // 'ARS' | 'USD'
+  #planModal = null;
   #tipoFiltro         = 'ALL'; // 'ALL' | 'DEPOSITO' | 'RETIRO'
   #busqueda           = '';
   #dataCompleta       = null;
@@ -221,6 +222,12 @@ export class AhorroModule extends BaseModule {
         </div>
 
       </div>
+
+      <section class="finset-card" aria-label="Ahorro del mes" style="margin-bottom:16px;padding:16px;">
+        <h3 class="finset-card-title">Ahorro del mes</h3>
+        <p class="finset-card-subtitle">El ahorro previsto reduce el disponible. Solo los aportes registrados se suman a tus alcancías.</p>
+        <button type="button" class="btn btn-outline btn-sm" id="aho-planificar-ahorro">Configurar ahorro mensual</button>
+      </section>
 
       <!-- ═══ ROW 2: ANALYTICS & INSIGHTS (Money Flow + Distribución por Alcancías) ═══ -->
       <div class="finset-grid-2col" style="margin-bottom: 24px;">
@@ -794,7 +801,7 @@ export class AhorroModule extends BaseModule {
       const sign = isDep ? '+' : '−';
       const clrClass = isDep ? 'monto-ingreso' : 'monto-egreso';
       const badgeCls = isDep ? 'dh-badge-ing' : 'dh-badge-egr';
-      const badgeLabel = isDep ? 'Depósito' : 'Retiro';
+      const badgeLabel = t.viaBroker ? (isDep ? 'Desde Inversiones' : 'Hacia Inversiones') : (isDep ? 'Depósito' : 'Retiro');
 
       const fechaStr = App.Utils.formatearFecha(t.fecha?.value || t.fecha);
       const subcuentaNom = App.Utils.escapeHtml(t.subcuenta_nombre || 'Alcancía');
@@ -937,11 +944,6 @@ export class AhorroModule extends BaseModule {
           </select>
         </div>
 
-        <div class="form-group">
-          <label>Tipo de cambio de la operación (ARS por USD)</label>
-          <input class="input" type="number" name="tipoCambio" min="0.01" step="0.01" placeholder="Solo para operaciones en USD">
-        </div>
-
         <div class="form-group full-width">
           <label>Subcuenta / Alcancía <span class="required-mark">*</span></label>
           <select class="input" name="id_subcuenta" id="aho-subcuenta" required>
@@ -956,6 +958,14 @@ export class AhorroModule extends BaseModule {
                  value="${data?.importe || ''}" required placeholder="0.00">
         </div>
 
+        <div class="form-group full-width">
+          <label for="aho-via-broker">Contraparte de la transferencia</label>
+          <select class="input" id="aho-via-broker" name="viaBroker">
+            <option value="false" ${data?.viaBroker ? '' : 'selected'}>Cuenta corriente</option>
+            <option value="true" ${data?.viaBroker ? 'selected' : ''}>Inversiones (saldo del bróker)</option>
+          </select>
+          <small>Entre Ahorro e Inversiones, el disponible de la cuenta no cambia.</small>
+        </div>
         <div class="form-group">
           <label>Descripción</label>
           <input class="input" type="text" name="descripcion"
@@ -1013,8 +1023,8 @@ export class AhorroModule extends BaseModule {
       tipo_transfer  : tipo,
       fecha          : d.fecha,
       moneda         : d.moneda,
-      ...(d.moneda==='USD' && d.tipoCambio ? {tipoCambio:Number(d.tipoCambio)} : {}),
       idSubcuenta    : d.id_subcuenta,
+      viaBroker      : d.viaBroker === 'true',
       importe        : Number(d.importe),
       descripcion    : d.descripcion || ''
     };
@@ -1027,6 +1037,7 @@ export class AhorroModule extends BaseModule {
         const req = { data: payload, original: { id: this.#editData.id_ahorro }, scope: 'SINGLE' };
         await this._handleUpdate(this.#editData.id_ahorro, req, modal);
       }
+      for (const pattern of ['FinancialPlan','getDashboardData','getPortfolio','getAhorros']) App.API.invalidatePattern(pattern);
       this.destruir();
       await this.cargar();
     } catch (_) {
@@ -1053,9 +1064,34 @@ export class AhorroModule extends BaseModule {
 
   // --- SECCIÓN 8: LISTENERS ---
 
+  async #planificarAhorro() {
+    const cuenta = App.Store.cuenta, mes = App.Store.mes, moneda = this.#vistaActual;
+    try {
+      const result = await App.API.fetch('/api/getFinancialPlan', {body:{cuenta,mes,moneda}});
+      const plan = result.accounts?.find(a=>a.id_cuenta_principal===cuenta)?.months.find(m=>m.mes===mes)?.plan;
+      const modal = this.#planModal ||= new App.Modal('modal-aho-plan');
+      modal.open({titulo:'Ahorro previsto · '+App.Utils.formatearMes(mes),confirmLabel:'Guardar objetivo',body:`
+        <form class="form-grid"><div class="form-group full-width">
+          <label for="aho-plan-reserve">Ahorro a apartar en ${moneda}</label>
+          <input id="aho-plan-reserve" class="input" type="number" min="0" step="0.01" name="reserve" required value="${Number(plan?.reserve || 0)}">
+          <small>Este importe no crea un depósito. Los aportes del mes cubren el objetivo.</small>
+        </div></form>`,onConfirm:async m=>{
+          if (App.Store.cuenta!==cuenta || App.Store.mes!==mes || this.#vistaActual!==moneda) throw new Error('Cambió la cuenta, el mes o la moneda. Abrí el objetivo de nuevo.');
+          const reserve = Number(new FormData(m.getForm()).get('reserve'));
+          await App.API.fetch('/api/admin_saveFinancialPlan',{body:{cuenta,mes,moneda,reserveOnly:true,plan:{reserve}}});
+          for (const pattern of ['FinancialPlan','getDashboardData']) App.API.invalidatePattern(pattern);
+          App.Events.emit('data:changed');
+          m.close();
+          App.Toast.success('Ahorro previsto guardado. No se registró un depósito.');
+        }});
+    } catch (e) { App.Toast.error(e.message || 'No se pudo consultar el ahorro del mes.'); }
+  }
+
   _bindListeners() {
     const vista = document.getElementById(this.vistaId);
     if (!vista) return;
+
+    document.getElementById('aho-planificar-ahorro')?.addEventListener('click',()=>this.#planificarAhorro());
 
     // Selector Moneda ARS / USD
     const btnArs = document.getElementById('aho-btn-ars');

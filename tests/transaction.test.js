@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TransactionQuery,atomicRequest } from '../api_lib/transaction.js';
+import { readAll } from '../api_lib/read-all.js';
+
+test('transactional reads paginate all savings instead of truncating the balance',async()=>{
+  const statements=[];
+  const db={client:{async query(sql){statements.push(sql);const count=sql.endsWith('OFFSET 0')?500:1;return {rows:Array.from({length:count},()=>({importe:1}))};}}};
+  const rows=await readAll(()=>new TransactionQuery(db,'ahorros').select('importe').eq('user_id','owner').order('fecha'));
+  assert.equal(rows.length,501);assert.match(statements[1],/LIMIT 500 OFFSET 500$/);
+  assert.throws(()=>new TransactionQuery(db,'ahorros').range(-1,2),/Rango/);
+  assert.throws(()=>new TransactionQuery(db,'ahorros').range(0,'1;drop'),/Rango/);
+});
 
 test('SQL values are parameterized even when filters precede an update',async()=>{
   let captured;const db={client:{async query(sql,values){captured={sql,values};return {rows:[{id_movimiento:'id'}]};}}};

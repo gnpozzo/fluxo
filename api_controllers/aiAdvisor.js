@@ -1,5 +1,5 @@
-import { normalizeInvestmentAmounts } from '../api_lib/financial-read.js';
-import { summarize, financialKind } from '../shared/financial-model.js';
+import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
+import { summarize, savingAvailability, financialKind } from '../shared/financial-model.js';
 import { readAll } from '../api_lib/read-all.js';
 import { monthBounds } from '../shared/finance.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
@@ -107,16 +107,16 @@ export default async function handler(req, res) {
           financialContext.monedaDeCalculo = globalCurrency === 'USD' ? 'USD' : 'ARS';
 
           // Movimientos del mes con categorías
-          const movs = await readAll(() => supabase
+          let movs = await readAll(() => supabase
             .from('movimientos')
             .select('*, categorias (nombre)')
             .eq('id_cuenta_principal', financialContext.cuentaId)
-            .or(financialContext.monedaDeCalculo==='USD'?'moneda.eq.USD':'moneda.eq.ARS,moneda.is.null')
             .eq('user_id', userId)
             .gte('fecha', start)
             .lte('fecha', end).order('fecha').order('id_movimiento'));
 
-          await normalizeInvestmentAmounts(supabase,movs,userId);
+          await normalizeFinancialAmounts(supabase,movs,userId);
+          movs=movs.filter(m=>(m.moneda || 'ARS')===financialContext.monedaDeCalculo);
           if (movs) {
             movs.filter(mov => ['INCOME', 'EXPENSE'].includes(financialKind(mov))).forEach(mov => {
               const imp = Math.abs(Number(mov.importe || 0));
@@ -174,7 +174,8 @@ export default async function handler(req, res) {
             .limit(1);
           const pagosMap = logRows?.[0]?.contexto || {};
           const metrics = summarize((movs || []).map(m => ({ ...m, pagado: !!pagosMap[m.id_movimiento]?.pagado })), financialContext.monedaDeCalculo);
-          Object.assign(financialContext, { ingresosMes: metrics.ingresos, egresosMes: metrics.egresos, egresosSaldados: metrics.egresosSaldados, egresosPendientes: metrics.egresosPendientes, margenAhorroReal: metrics.resultado, reservasMes: metrics.reservas, retirosMes: metrics.retiros });
+          const availability=savingAvailability(metrics,perfil?.preferencias?.financial_plans?.[`${financialContext.cuentaId}:${financialContext.monedaDeCalculo}:${mes}`]?.reserve);
+          Object.assign(financialContext, availability, { ingresosMes: metrics.ingresos, egresosMes: metrics.egresos, egresosSaldados: metrics.egresosSaldados, egresosPendientes: metrics.egresosPendientes, margenAhorroReal: availability.disponible, reservasMes: metrics.reservas, retirosMes: metrics.retiros });
           // Deuda de tarjetas
           const { data: tcConsumos } = await supabase
             .from('consumos_tc')

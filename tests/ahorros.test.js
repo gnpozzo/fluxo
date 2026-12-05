@@ -51,3 +51,14 @@ test('an empty savings account returns a successful empty state', async () => {
   assert.deepEqual(res.body.kpis, { arsTotal: 0, usdTotal: 0, consolidadoArs: 0 });
   assert.deepEqual(res.body.transferencias, []);
 });
+
+test('a transfer to the broker reduces accumulated savings and remains identified', async () => {
+  const res = await run([
+    { fecha:'2026-09-01', importe:500, moneda:'ARS', tipo_transfer:'DEPOSITO', id_subcuenta:'saving' },
+    { fecha:'2026-10-01', importe:800, moneda:'ARS', tipo_transfer:'DEPOSITO', id_subcuenta:'saving' },
+    { fecha:'2026-10-02', importe:200, moneda:'ARS', tipo_transfer:'RETIRO', id_subcuenta:'saving',
+      movimientos:{medio_pago:'Ahorro ↔ bróker'} }
+  ]);
+  assert.equal(res.body.kpis.arsTotal,1100);
+  assert.equal(res.body.transferencias.at(-1).viaBroker,true);
+});

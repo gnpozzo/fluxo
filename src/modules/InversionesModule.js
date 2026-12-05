@@ -25,6 +25,7 @@ export class InversionesModule extends BaseModule {
   #cotizDolar         = null;
   #portfolioData      = null;
   #flowPeriod         = '6M'; // '6M' | '12M' | 'YTD'
+  #cashModal = null;
   #tipoFiltro         = 'ALL'; // 'ALL' | 'COMPRA' | 'VENTA'
   #busqueda           = '';
   #chartInstance      = null;
@@ -91,6 +92,15 @@ export class InversionesModule extends BaseModule {
 
     this.#portfolioData = data;
     const { kpis, portfolio } = data;
+    const transferLog = document.getElementById('inv-transfer-log');
+    if (transferLog) {
+      const recent = (data.transferencias || []).filter(t=>String(t.fecha).slice(0,7)===App.Store.mes);
+      transferLog.innerHTML = recent.length ? '<ul>' + recent.map(t=>{
+        const source = t.desdeAhorro ? 'Ahorro' : 'Cuenta corriente';
+        const route = t.entrada ? source+' → Bróker' : 'Bróker → '+source;
+        return '<li>'+App.Utils.formatearFecha(t.fecha)+' · '+route+' · '+App.Utils.formatearMonedaNativa(t.importe,t.moneda)+'</li>';
+      }).join('')+'</ul>' : '<p class="finset-card-subtitle">No hay transferencias registradas para este mes.</p>';
+    }
 
     // Scorecard 1: Valor actual
     const valValorEl = document.getElementById('inv-kpi-val-valor');
@@ -665,6 +675,13 @@ export class InversionesModule extends BaseModule {
               </div>
             </div>
           </div>
+
+          <details style="margin:12px;">
+            <summary>Transferencias del bróker</summary>
+            <p class="finset-card-subtitle">Registrá fondeos o retiros que ya hiciste. Para pasar dinero desde una alcancía, usá Ahorro.</p>
+            <button type="button" class="btn btn-outline btn-sm" id="inv-registrar-transferencia">Registrar fondeo o retiro</button>
+            <div id="inv-transfer-log"></div>
+          </details>
 
           <!-- Lista de operaciones interactiva estilo movimientos -->
           <div class="dh-drilldown-list dh-side-main" id="inv-operaciones-list" style="margin-top:12px; max-height:510px; overflow-y:auto; padding-right:4px;">
@@ -1282,6 +1299,14 @@ export class InversionesModule extends BaseModule {
           <input class="input" type="number" name="tipoCambio" min="0.01" step="0.01" placeholder="Solo para operaciones en USD">
         </div>
 
+        <div class="form-group full-width" id="inv-fondos-compra" ${isCompra ? '' : 'hidden'}>
+          <label for="inv-fondos">Origen de fondos de la compra</label>
+          <select id="inv-fondos" class="input" name="fondos">
+            <option value="BROKER">Saldo ya depositado en el bróker</option>
+            <option value="CORRIENTE">Directo desde cuenta corriente (sin fondeo previo)</option>
+          </select>
+          <small>Si ya registraste un fondeo, elegí saldo del bróker para no descontarlo dos veces.</small>
+        </div>
         <div class="form-group">
           <label>Cantidad <span class="required-mark">*</span></label>
           <input class="input" type="number" name="cantidad" min="0.0001" step="0.0001"
@@ -1312,6 +1337,8 @@ export class InversionesModule extends BaseModule {
 
         const tipoHidden = this.#modal.el.querySelector('#inv-form-tipo');
         if (tipoHidden) tipoHidden.value = nuevoTipo;
+        const fondos = this.#modal.el.querySelector('#inv-fondos-compra');
+        if (fondos) fondos.hidden = !isCompra;
 
         const confirmBtn = this.#modal.el.querySelector('.modal-confirm');
         if (confirmBtn) {
@@ -1378,6 +1405,7 @@ export class InversionesModule extends BaseModule {
     const payload = {
       idCuenta : App.Store.cuenta,
       tipoOp   : d.tipo_op || 'COMPRA',
+      fondos   : d.fondos || 'BROKER',
       fecha    : d.fecha,
       ticker   : d.ticker.toUpperCase().trim(),
       moneda   : d.moneda,
@@ -1389,7 +1417,7 @@ export class InversionesModule extends BaseModule {
     modal.setLoading(true);
     try {
       await this._handleCreate(payload, modal);
-      App.API.invalidatePattern('api_getPortfolio');
+      for (const pattern of ['getPortfolio','getDashboardData','FinancialPlan']) App.API.invalidatePattern(pattern);
       this.destruir();
       await this.cargar();
     } catch (_) {
@@ -1398,6 +1426,31 @@ export class InversionesModule extends BaseModule {
   }
 
   // --- SECCIÓN 8: LISTENERS ---
+
+  #registrarTransferencia() {
+    const cuenta = App.Store.cuenta, mes = App.Store.mes;
+    const modal = this.#cashModal ||= new App.Modal('modal-inv-transferencia');
+    modal.open({titulo:'Transferencia del bróker',confirmLabel:'Registrar transferencia',body:`
+      <form class="form-grid">
+        <div class="form-group full-width"><label for="inv-transfer-tipo">Dirección</label>
+          <select class="input" id="inv-transfer-tipo" name="tipoOp"><option value="FONDEO">Cuenta corriente → Bróker</option><option value="RETIRO">Bróker → Cuenta corriente</option></select>
+        </div>
+        <div class="form-group"><label for="inv-transfer-fecha">Fecha</label><input id="inv-transfer-fecha" class="input" type="date" name="fecha" required value="${new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date())}"></div>
+        <div class="form-group"><label for="inv-transfer-moneda">Moneda</label><select class="input" id="inv-transfer-moneda" name="moneda"><option>ARS</option><option>USD</option></select></div>
+        <div class="form-group"><label for="inv-transfer-importe">Importe</label><input id="inv-transfer-importe" class="input" type="number" min="0.01" step="0.01" name="importe" required></div>
+        <p class="finset-card-subtitle">Esto solo registra una transferencia ya realizada; no mueve dinero.</p>
+      </form>`,onConfirm:async m=>{
+        if (App.Store.cuenta!==cuenta || App.Store.mes!==mes) throw new Error('Cambió la cuenta o el mes. Abrí la transferencia de nuevo.');
+        const data = Object.fromEntries(new FormData(m.getForm()));
+        await App.API.fetch('/api/createInversion',{body:{...data,idCuenta:cuenta,importe:Number(data.importe)}});
+        for (const pattern of ['getPortfolio','getDashboardData','FinancialPlan']) App.API.invalidatePattern(pattern);
+        m.close();
+        App.Toast.success('Transferencia del bróker registrada.');
+        App.Events.emit('data:changed');
+        this.destruir();
+        await this.cargar();
+      }});
+  }
 
   _bindListeners() {
     const vista = document.getElementById(this.vistaId);
@@ -1465,6 +1518,8 @@ export class InversionesModule extends BaseModule {
       }
       this.#renderMoneyFlowChart();
     });
+
+    document.getElementById('inv-registrar-transferencia')?.addEventListener('click',()=>this.#registrarTransferencia());
 
     // Único Botón Contextual Primario
     const btnNuevo = document.getElementById('inv-btn-nuevo');

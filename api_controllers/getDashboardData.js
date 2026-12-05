@@ -1,6 +1,6 @@
-import { normalizeInvestmentAmounts } from '../api_lib/financial-read.js';
+import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
 import { monthBounds } from '../shared/finance.js';
-import { summarize, financialKind, evolution, rollingMonths, certainty } from '../shared/financial-model.js';
+import { summarize, savingAvailability, financialKind, evolution, rollingMonths, certainty } from '../shared/financial-model.js';
 import { operationInfo } from '../shared/operation.js';
 import { readAll, readInBatches } from '../api_lib/read-all.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
@@ -50,7 +50,7 @@ export default async function handler(req, res) {
 
     const movimientos=await readAll(()=>supabase.from('movimientos').select('*, categorias(nombre)').eq('id_cuenta_principal',resolvedCuenta).eq('user_id',userId).gte('fecha',fechaInicio).lte('fecha',fechaFin).order('fecha',{ascending:false}).order('id_movimiento'));
 
-    await normalizeInvestmentAmounts(supabase,movimientos,userId);
+    await normalizeFinancialAmounts(supabase,movimientos,userId);
     // Map categorization name & series info
     if (movimientos && movimientos.length > 0) {
       const recurIds = [...new Set(movimientos.map(m => m.recur_group_id).filter(Boolean))];
@@ -90,6 +90,13 @@ export default async function handler(req, res) {
 
     movimientos.forEach(m => { m.pagado = !!pagosMap[m.id_movimiento]?.pagado; m.fecha_pago = pagosMap[m.id_movimiento]?.fecha_pago || null; m.is_pago_tc = financialKind(m) === 'CARD_PAYMENT'; m.financial_kind = financialKind(m); m.certainty = certainty(m); });
     const kpisPorMoneda = { ARS: summarize(movimientos, 'ARS'), USD: summarize(movimientos, 'USD') };
+    const monthKey = fechaInicio.slice(0, 7);
+    const {data:profile, error:profileError} = await supabase.from('perfiles_usuario').select('preferencias').eq('id',userId).maybeSingle();
+    if (profileError) throw profileError;
+    for (const currency of ['ARS','USD']) {
+      const goal = profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${monthKey}`]?.reserve;
+      Object.assign(kpisPorMoneda[currency], savingAvailability(kpisPorMoneda[currency], goal));
+    }
     // Consulta histórica y proyectada para evolución temporal (12 meses móviles + resto del año en curso)
     const [yNum, mNum] = fechaInicio.split('-').map(Number);
     const activeMesKey = `${yNum}-${String(mNum).padStart(2, '0')}`;
@@ -104,7 +111,7 @@ export default async function handler(req, res) {
 
     const histMovs=await readAll(()=>supabase.from('movimientos').select('*, categorias(nombre)').eq('id_cuenta_principal',resolvedCuenta).eq('user_id',userId).gte('fecha',startRange).lte('fecha',endRange).order('fecha').order('id_movimiento'));
 
-    await normalizeInvestmentAmounts(supabase,histMovs,userId);
+    await normalizeFinancialAmounts(supabase,histMovs,userId);
     histMovs.forEach(m => {
       m.categoria_nombre = m.categorias?.nombre || 'General';
       const info = operationInfo(m); m.descripcion = info.description;
@@ -116,6 +123,9 @@ export default async function handler(req, res) {
 
     const months = rollingMonths(startRange.slice(0, 7), 23);
     const evolucionPorMoneda = { ARS: evolution(histMovs, months, 'ARS'), USD: evolution(histMovs, months, 'USD') };
+    for(const currency of ['ARS','USD']) for(const item of evolucionPorMoneda[currency]) {
+      Object.assign(item,savingAvailability(item,profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${item.mes}`]?.reserve));
+    }
     const evolucionMensual = evolucionPorMoneda.ARS;
     return res.status(200).json({
       success: true,

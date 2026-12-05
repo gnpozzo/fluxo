@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summarize, rollingMonths, cardProjection, planMonth, certainty } from '../shared/financial-model.js';
+import { summarize, rollingMonths, cardProjection, planMonth, certainty, CASH_ROUTES, savingAvailability } from '../shared/financial-model.js';
 import projection from '../api_controllers/getProyeccionTC.js';
 import planner from '../api_controllers/getFinancialPlan.js';
 import savePlan from '../api_controllers/admin_saveFinancialPlan.js';
@@ -58,4 +58,41 @@ test('planner excludes foreign accounts even in consolidated mode and preserves 
   await assert.rejects(run(savePlan,{cuenta:'foreign',mes:'2026-12'}),e=>e.status===403);
   await assert.rejects(run(savePlan,{cuenta:'mine',mes:'2026-12',plan:{income:-1}}),e=>e.status===400);
   await assert.rejects(run(savePlan,{cuenta:'mine',mes:'2026-12',plan:{budgets:[{category:'FOOD',amount:100},{category:'FOOD',amount:100}]}}),e=>e.status===400);
+});
+
+test('confirmed savings replace planned saving, and a withdrawal releases cash even when the goal was met',()=>{
+  const income={tipo_mov:'INGRESO',importe:2000,moneda:'ARS'};
+  const saving={...expense(800),id_categoria:'CAT_AHORRO'};
+  const withdrawal={...saving,tipo_mov:'INGRESO',importe:200};
+  assert.equal(planMonth([income],{reserve:800}).margenPlanificado,1200);
+  assert.equal(planMonth([income,saving],{reserve:800}).ahorroPendiente,0);
+  assert.equal(planMonth([income,saving],{reserve:800}).margenPlanificado,1200);
+  const released=planMonth([income,saving,withdrawal],{reserve:800});
+  assert.equal(released.margenPlanificado,1400);
+  assert.equal(released.ingresos,2000);
+  assert.equal(released.egresos,0);
+  assert.equal(savingAvailability(summarize([withdrawal])).disponible,200);
+});
+test('routing through savings or broker does not double count and sale proceeds are not yet available',()=>{
+  const income={tipo_mov:'INGRESO',importe:2000,moneda:'ARS'};
+  const deposit=expense(800,{id_categoria:'CAT_AHORRO'});
+  const toBroker={...deposit,importe:500,tipo_mov:'INGRESO',medio_pago:CASH_ROUTES.SAVINGS_BROKER};
+  const buy=expense(500,{id_categoria:'CAT_INVERSION',medio_pago:CASH_ROUTES.BROKER_INTERNAL});
+  const sale={...buy,tipo_mov:'INGRESO',importe:600};
+  const rows=[income,deposit,toBroker,buy,sale];
+  assert.equal(planMonth(rows,{reserve:800}).margenPlanificado,1200);
+  assert.equal(planMonth([...rows,{...sale,importe:100,medio_pago:CASH_ROUTES.BROKER_CASH}],{reserve:800}).margenPlanificado,1300);
+  const direct={...buy,importe:800,medio_pago:CASH_ROUTES.BROKER_CASH};
+  assert.equal(planMonth([income,direct],{reserve:800}).margenPlanificado,1200);
+  const dollar={...direct,moneda:'USD'};
+  assert.equal(planMonth([income,dollar],{},'ARS').margenPlanificado,2000);
+  assert.equal(planMonth([income,dollar],{},'USD').margenPlanificado,-800);
+});
+test('updating only the savings goal preserves other plan fields',async()=>{
+  const db=database(), base={cuenta:'mine',mes:'2026-12'};
+  const plan={income:500,reserve:20,budgets:[{category:'FOOD',amount:200}],scenarios:[{amount:50,description:'Prueba'}]};
+  await run(savePlan,{...base,plan},db);
+  await run(savePlan,{...base,reserveOnly:true,plan:{reserve:80}},db);
+  assert.deepEqual(db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-12'],{...plan,reserve:80});
+  await assert.rejects(run(savePlan,{...base,reserveOnly:true,repeat:3,plan:{reserve:30}},db),e=>e.status===400);
 });
