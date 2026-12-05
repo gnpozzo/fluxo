@@ -26,16 +26,17 @@ const fixtures={
 };
 const csp=JSON.parse(fs.readFileSync('vercel.json')).headers[0].headers.find(h=>h.key==='Content-Security-Policy').value;
 const paymentRequests=[];
-const plans={};const planRequests=[];const brokerRequests=[];
+const plans={};const planRequests=[];const brokerRequests=[];const confirmationRequests=[];
 const server=http.createServer((req,res)=>{
  res.setHeader('Content-Security-Policy',csp);
- if(['/api/getFinancialPlan','/api/admin_saveFinancialPlan'].includes(req.url)) {
+ if(['/api/getFinancialPlan','/api/admin_saveFinancialPlan','/api/admin_confirmPlannedExpense'].includes(req.url)) {
   let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
    const body=JSON.parse(raw),currency=body.moneda||'ARS';
    res.setHeader('Content-Type','application/json');
-   if(req.url==='/api/admin_saveFinancialPlan') {planRequests.push(body);for(const month of rollingMonths(body.mes,body.repeat||1)){const key=`${body.cuenta}:${currency}:${month}`;plans[key]=body.reserveOnly?{...plans[key],reserve:body.plan.reserve}:{...body.plan,scenarios:month===body.mes?body.plan.scenarios:[]};}res.end(JSON.stringify({success:true}));return;}
+   if(req.url==='/api/admin_confirmPlannedExpense') {confirmationRequests.push(body);const key=`${body.cuenta}:${currency}:${body.mes}`;const item=plans[key].scenarios.find(s=>s.id===body.scenarioId);plans[key]={...plans[key],scenarios:plans[key].scenarios.filter(s=>s.id!==body.scenarioId),confirmedExpenses:{[body.scenarioId]:{idMovimiento:'QA-CONFIRMED',description:item.description}}};res.end(JSON.stringify({success:true,idMovimiento:'QA-CONFIRMED'}));return;}
+   if(req.url==='/api/admin_saveFinancialPlan') {planRequests.push(body);for(const month of rollingMonths(body.mes,body.repeat||1)){const key=`${body.cuenta}:${currency}:${month}`;plans[key]=body.reserveOnly?{...plans[key],reserve:body.plan.reserve}:{...body.plan,scenarios:month===body.mes?(body.plan.scenarios||[]).map((s,i)=>({...s,id:s.id||`item-${month}-${i}`})):[]};}res.end(JSON.stringify({success:true}));return;}
    const accounts=[account,emptyAccount].filter(a=>body.cuenta==='ALL'||a.id_cuenta_principal===body.cuenta).map(a=>({...a,months:rollingMonths(body.mes).map(mes=>{const plan=plans[`${a.id_cuenta_principal}:${currency}:${mes}`]||{};return {mes,plan,...planMonth([],plan,currency)};})}));
-   const months=rollingMonths(body.mes).map((mes,index)=>{const total={mes};for(const key of ['resultadoPrevisto','egresosPendientes','comprometido','estimado','presupuestado','reservaPrevista','margenPlanificado','margenEscenario'])total[key]=accounts.reduce((n,a)=>n+a.months[index][key],0);return total;});
+   const months=rollingMonths(body.mes).map((mes,index)=>{const total={mes};for(const key of ['resultadoPrevisto','egresosPendientes','comprometido','estimado','presupuestado','reservaPrevista','escenarios','margenPlanificado','margenEscenario'])total[key]=accounts.reduce((n,a)=>n+a.months[index][key],0);return total;});
    res.end(JSON.stringify({success:true,cuenta:body.cuenta,mes:body.mes,moneda:currency,accounts,months,cobertura:'Plan de prueba. No es saldo bancario.'}));
   });return;
  }
@@ -428,7 +429,7 @@ try {
  await page.$eval('#modal-financial-plan [data-scenario-row] input[type=number]',el=>el.value='50');
  await click('#modal-financial-plan .modal-confirm');
  await page.waitForFunction(()=>!document.querySelector('#modal-financial-plan.modal-open'));
- await page.waitForFunction(()=>document.querySelector('.planning-metrics')?.textContent.includes('600,00'));
+ await page.waitForFunction(()=>document.querySelector('.planning-metrics')?.textContent.includes('450,00'));
  assert.equal(planRequests.at(-1).plan.budgets[0].amount,400);assert.equal(planRequests.at(-1).plan.scenarios[0].amount,50);
  await page.select('.planning-horizon','12');await click('.planning-results summary');
  await page.waitForSelector('.planning-table tbody tr');
@@ -447,6 +448,18 @@ try {
  assert.ok(await page.$eval('#modal-financial-plan .modal-dialog',el=>el.getBoundingClientRect().right<=innerWidth));
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-financial-plan')).opacity==='1');
  await page.screenshot({path:'.audit.local/planning-mobile.png'});await page.keyboard.press('Escape');
+
+ // Confirm a forecast from the mobile modal, reviewing actual amount and date.
+ await page.waitForFunction(()=>!document.querySelector('#modal-financial-plan.modal-open'));
+ await page.$eval('.planning-pending',el=>el.scrollIntoView({block:'start'}));
+ await click('[data-confirm-item]:not(:disabled)');await page.waitForSelector('#modal-confirm-planned-expense.modal-open');
+ assert.equal(await page.$eval('#planned-description',el=>el.value),'Compra simulada');
+ await page.$eval('#planned-amount',el=>el.value='60');await page.select('#planned-category','FOOD');
+ await page.screenshot({path:'.audit.local/planned-confirm-mobile.png'});
+ await click('#modal-confirm-planned-expense .modal-confirm');
+ await page.waitForFunction(()=>!document.querySelector('#modal-confirm-planned-expense.modal-open'));
+ assert.equal(confirmationRequests.at(-1).importe,60);assert.equal(confirmationRequests.at(-1).medioPago,'Transferencia');
+ await page.waitForFunction(()=>!document.querySelector('[data-confirm-item]'));
 
  // A planned savings amount is edited from Ahorro independently of other budget fields.
  await page.setViewport({width:1440,height:960});await openNavigation(1440);
@@ -540,4 +553,4 @@ try {
  await click('#sidebar-close');
  assert.deepEqual(errors,[]);
  console.log('PASS: login, seven modules, five responsive views, shared analytics layout and typography, aligned totals and bounded ledger scrolling; account module gating, card carousel, crossed chart filters, grouped Resumen, badges, row details and payment toggles, five mobile forms, currency percentages, theme and CSP (mocked API).');
-}catch(error){if(browser){const pages=await browser.pages();console.log(await pages.at(-1).evaluate(()=>[...document.querySelectorAll('.vista-container.active *')].filter(el=>el.scrollWidth>el.clientWidth+3&&el.getBoundingClientRect().width>0).map(el=>({tag:el.tagName,id:el.id,classes:el.className,width:el.clientWidth,scroll:el.scrollWidth})).slice(0,20)));await pages.at(-1).screenshot({path:'.audit.local/ux-failure.png'});}throw error;}finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
+}catch(error){console.log({confirmationRequests});if(browser){const pages=await browser.pages();console.log(await pages.at(-1).evaluate(()=>({toasts:[...document.querySelectorAll('.toast')].map(e=>e.textContent),inputs:[...document.querySelectorAll('#modal-confirm-planned-expense input, #modal-confirm-planned-expense select')].map(e=>({name:e.name,value:e.value,valid:e.checkValidity(),validation:e.validationMessage}))})));console.log(await pages.at(-1).evaluate(()=>[...document.querySelectorAll('.vista-container.active *')].filter(el=>el.scrollWidth>el.clientWidth+3&&el.getBoundingClientRect().width>0).map(el=>({tag:el.tagName,id:el.id,classes:el.className,width:el.clientWidth,scroll:el.scrollWidth})).slice(0,20)));await pages.at(-1).screenshot({path:'.audit.local/ux-failure.png'});}throw error;}finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

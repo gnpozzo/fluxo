@@ -4,14 +4,14 @@ Fluxo organiza movimientos, tarjetas, gastos compartidos, ahorro e inversiones e
 
 ## Estado de esta versión
 
-Versión **6.8.1**, corrección de la carga de contexto de FluxoAI del 5 de diciembre de 2026.
+Versión **6.9.0**, planificación con lenguaje simple y confirmación de gastos previstos, del 5 de diciembre de 2026.
 
 - Corregidos aislamiento por usuario, referencias cruzadas y permisos/RPC de Supabase.
 - Escrituras web transaccionales, rollback e idempotencia; cuotas y pagos separados por moneda.
 - Eliminadas reparaciones automáticas al consultar datos y cotizaciones ficticias.
 - Caché y contexto de IA por usuario, HTML sanitizado y módulos cargados bajo demanda.
 - Migraciones **20261005192629** y **20261006120000** aplicadas a Supabase. La segunda agrega metadatos de cuotas y conserva descripciones/importes existentes.
-- 38 pruebas automatizadas. Integración PostgreSQL con fixtures descartadas por rollback; ver evidencia de la versión al final de la documentación maestra.
+- 41 pruebas automatizadas. Integración PostgreSQL con fixtures descartadas por rollback; ver evidencia de la versión al final de la documentación maestra.
 - 10 comprobaciones HTTP en producción aprobadas: autenticación, alta, replay, conflicto, consulta y borrado. Cuenta QA y registros eliminados.
 - Navegador: login, siete módulos y CSP; cinco secciones a 1440, 1024, 768 y 390 px; cinco formularios móviles; monedas y cálculo por porcentaje con API simulada.
 - Build correcto; JavaScript principal **171 kB**, antes 585 kB. Vendors y módulos se descargan por separado.
@@ -26,6 +26,12 @@ La conexión restringida, CRON_SECRET y SUPABASE_URL están configurados como se
 - Resultado operativo sin duplicar pagos de tarjeta ni sumar transferencias como ingresos/consumo. La IA usa las mismas reglas.
 - Tarjetas proyecta vencimientos registrados; cuotas una sola vez y recurrentes futuros estimados, con filtros sobre el detalle completo. No inventa impuestos.
 - Metas y límites guardados por ámbito/moneda en servidor, recuperables en PC/celular. El margen del plan no representa saldo bancario disponible.
+
+## Gastos previstos y confirmación
+
+En Resumen, «Te quedaría este mes» incluye el ahorro, los presupuestos y los gastos por confirmar. «Ver los próximos meses» muestra la misma cuenta para cada período. Las cuotas y repeticiones ya cargadas se incluyen automáticamente; no se inventan compras futuras.
+
+En «Planificar mes → Agregar gasto previsto» se puede anotar un ajuste de matrícula o una compra que todavía no ocurrió. Al llegar el mes, «Confirmar gasto» permite registrar el importe real o elegir un movimiento existente (también uno originado en tarjeta) sin duplicarlo. La previsión se retira y su vínculo con el movimiento queda guardado. Confirmar no marca el pago: transferencia, débito o efectivo se saldan desde el movimiento; tarjeta se salda con el resumen. Crear y retirar la previsión se confirman en una única transacción con protección ante reintentos y formularios antiguos.
 
 ## Ahorro mensual y fondos del bróker
 

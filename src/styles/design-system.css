@@ -71,6 +71,11 @@ button, input, select, textarea { font-family: var(--font-ui); font-size: var(--
 }
 
 .planning-panel { margin-bottom:var(--panel-gap); min-width:0; }
+.planning-pending {margin-top:16px;border-top:1px solid var(--borde);padding-top:12px;}
+.planning-pending-row {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;flex-wrap:wrap;border-bottom:1px solid var(--borde);}
+.planning-pending-row>div {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;}
+.planning-pending-row span {font-size:var(--text-caption);color:var(--texto-2);}
+.planned-new-fields {border:0;padding:0;margin:0;min-width:0;}
 .planning-heading, .planning-controls {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
 .planning-heading h2 {margin:0;}
 .planning-note {font-size:var(--text-caption);color:var(--texto-2);margin:8px 0;line-height:1.5;}

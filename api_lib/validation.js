@@ -4,6 +4,8 @@ export function inputError(message, status = 400) {
   return Object.assign(new Error(message), { status });
 }
 
+export const isWriteEndpoint = endpoint => /^(create|update|delete|admin_save|admin_delete|admin_confirm)/.test(endpoint) || endpoint==='togglePago';
+
 export function validateFinancialInput(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw inputError('Datos inválidos.');
   for (const key of ['importe', 'precio', 'cantidad']) if (value[key] !== undefined && (!Number.isFinite(Number(value[key])) || Number(value[key]) <= 0)) throw inputError(`${key} debe ser positivo y finito.`);

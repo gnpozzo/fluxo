@@ -205,3 +205,18 @@ Si transferiste dinero directamente de cuenta al bróker, usá **Inversiones →
 Una venta deja dinero en el bróker. Para reflejar su retorno a la cuenta, registrá un **Retiro** del bróker. Esos retornos liberan margen y no se cuentan como sueldo ni como ingresos por ventas de servicios. Son registros de operaciones que ya hiciste; Fluxo no mueve dinero.
 
 El neto mensual descuenta el flujo real a ahorro/inversiones y la parte del objetivo aún por aportar. Cada moneda tiene su propio cálculo. El acumulado de una alcancía depende de todos sus depósitos y retiros registrados hasta el mes seleccionado.
+
+
+## Proyectar y confirmar un gasto (6.9.0)
+
+Las cuotas y repeticiones ya cargadas se muestran automáticamente en los meses siguientes. Para esos gastos, revisá el movimiento del mes y corregí el importe si cambió. Un gasto que todavía no cargaste puede anotarse como gasto previsto.
+
+Ejemplo ilustrativo: esperás un ajuste de matrícula de $100.000 en marzo.
+
+1. En **Resumen → Planificación → Ver los próximos meses**, elegí marzo y abrí su plan.
+2. Usá **Agregar gasto previsto**, escribí «Ajuste matrícula Adoratrices» e ingresá $100.000. Guardá el plan. La proyección de marzo ya descuenta ese monto.
+3. Cuando llegue marzo y conozcas el importe, presioná **Confirmar gasto**. Si finalmente son $110.000, indicá ese importe, la fecha y la categoría. Si ya registraste el gasto, elegilo en **¿Ya está cargado?**.
+4. Al confirmar, queda un solo movimiento y desaparece la previsión. La diferencia de $10.000 ajusta el cálculo, salvo que el gasto ya estuviera cubierto por un presupuesto de esa categoría. No se duplica el gasto al repetir la confirmación.
+5. Si pagaste por transferencia, débito o efectivo, marcá el movimiento como pagado cuando corresponda. Si fue con tarjeta, cargá primero el consumo en Tarjetas, vinculalo al confirmar y registrá el pago del resumen desde Tarjetas.
+
+**Te quedaría este mes** incluye ingresos esperados, gastos cargados, repeticiones estimadas, presupuesto restante, ahorro y gastos por confirmar. **Te queda según lo cargado**, en la tarjeta del resumen, usa los movimientos y el ahorro; el plan agrega además tus presupuestos y gastos previstos. Ninguno representa el saldo de tu banco.

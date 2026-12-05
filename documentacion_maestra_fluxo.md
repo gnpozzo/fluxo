@@ -1,6 +1,6 @@
 # Documentación maestra de Fluxo
 
-Actualizada el **5 de diciembre de 2026**, Argentina. Versión **6.8.1**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
+Actualizada el **5 de diciembre de 2026**, Argentina. Versión **6.9.0**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
 
 ## Estado y alcance actuales
 
@@ -624,3 +624,14 @@ No se migran ni modifican datos reales. Las compras históricas sin ruta explíc
 El endpoint `aiAdvisor` intentaba ejecutar `.join()` sobre `marketContext.cedearsDestacados`, eliminado al dejar de usar datos de mercado ficticios. El armado del prompt fallaba antes de consultar Gemini y devolvía un 500 genérico. Se eliminaron esas referencias obsoletas y se indican explícitamente los datos de mercado que no están disponibles. Se corrigió además la etiqueta del contexto: resultado operativo y margen después del ahorro son cifras distintas.
 
 Regresión reproducida con la consulta «cuando cobro el aguinaldo?»: antes del arreglo, 500 con `Cannot read properties of undefined (reading 'join')`; después, 200 y llegada al proveedor simulado. La prueba comprueba que el prompt no incluya valores `undefined`. No consulta Gemini real ni utiliza información financiera real. Suite completa: 38 pruebas aprobadas, sintaxis válida en 116 archivos y build correcto. No requiere migración ni modificación de movimientos.
+
+## Planificación comprensible y confirmación — 6.9.0, 5 de diciembre de 2026
+
+- Se reemplazan «Resultado previsto», «Margen del plan» y «Con simulación» por rótulos explicados en lenguaje cotidiano. El indicador principal de la planificación muestra `margenEscenario`: incorpora ahorro, presupuestos y gastos por confirmar. Las tablas conservan el desglose de importes, sin presentar dos resultados diferentes bajo el mismo rótulo.
+- Los escenarios existentes se muestran como gastos por confirmar. Se conservan en `preferencias.financial_plans`, con IDs estables (derivados de forma determinista para planes antiguos sin escribir durante la consulta).
+- `admin_confirmPlannedExpense` valida cuenta, moneda, mes alcanzado, fecha no futura, categoría y medio de pago. Crea un egreso o vincula uno ya existente del mismo mes/cuenta/moneda. No modifica su pago. Las compras con tarjeta se vinculan a su movimiento existente; no se crean consumos TC por esta vía.
+- Se retira el escenario y se guarda `confirmedExpenses` con ID del movimiento, importe previsto y real. La confirmación usa la misma transacción, bloqueo por usuario e idempotencia del resto de las escrituras; el router clasifica explícitamente `admin_confirm` como escritura.
+- Repetir la confirmación devuelve el mismo movimiento. Guardar un formulario anterior no reincorpora escenarios ya confirmados; los presupuestos, simulaciones restantes y preferencias ajenas se conservan. No se realizaron migraciones ni modificaciones de datos reales para esta función.
+
+
+Validación de 6.9.0: 41 pruebas Node aprobadas; 53 comprobaciones PostgreSQL con rollback; navegador con API simulada, incluyendo confirmación de importe real desde celular y recorridos responsive. Se corrigió también la superposición de avisos de éxito al abrir otro modal: se retira el aviso anterior para que no tape sus botones. Los presupuestos y gastos reales del usuario no se modificaron durante las pruebas.

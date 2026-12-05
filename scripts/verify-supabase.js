@@ -1,4 +1,5 @@
 import savePlan from '../api_controllers/admin_saveFinancialPlan.js';
+import confirmPlannedExpense from '../api_controllers/admin_confirmPlannedExpense.js';
 // Explicit integration verification. All financial fixtures live inside one
 // outer transaction which is unconditionally rolled back, including on failure.
 import crypto from 'node:crypto';
@@ -142,6 +143,21 @@ try {
   assert.equal(dollar.moneda,'USD');assert.equal(dollar.importe,50);assertions++;
   res=await run(updateAhorro,{original:{id:usdSaving},data:{...savingBase,idSubcuenta:usdSub,moneda:'USD',importe:60}});assert.equal(res.code,200,JSON.stringify(res.body));
   dollar=(await client.query('SELECT * FROM public.movimientos WHERE id_transfer_ahorro=$1',[usdSaving])).rows[0];assert.equal(dollar.moneda,'USD');assert.equal(Number(dollar.importe),60);assertions++;
+  const confirmBase={cuenta:account,mes:'2026-01',moneda:'ARS'};
+  res=await run(savePlan,{...confirmBase,plan:{income:1000,reserve:100,scenarios:[{description:'QA Matrícula prevista',amount:100},{description:'QA Otro gasto previsto',amount:50}]}});assert.equal(res.code,200,JSON.stringify(res.body));
+  const planBefore=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias.financial_plans[account+':ARS:2026-01'];
+  const confirmCategory=(await client.query("SELECT id_categoria FROM public.categorias WHERE tipo_mov='EGRESO' AND (user_id IS NULL OR user_id=$1) AND id_categoria NOT IN ('CAT_PAGO_TC','CAT_AHORRO','CAT_INVERSION','CAT_REINTEGRO_TC') LIMIT 1",[user])).rows[0].id_categoria;
+  const toConfirm={...confirmBase,scenarioId:planBefore.scenarios[0].id,fecha:'2026-01-05',importe:120,descripcion:'QA Matrícula real',idCategoria:confirmCategory,medioPago:'Transferencia'};
+  res=await run(confirmPlannedExpense,toConfirm);assert.equal(res.code,200,JSON.stringify(res.body));const confirmedMovement=res.body.idMovimiento;assertions++;
+  res=await run(confirmPlannedExpense,toConfirm);assert.equal(res.body.alreadyConfirmed,true);
+  assert.equal(Number((await client.query('SELECT count(*) FROM public.movimientos WHERE id_movimiento=$1',[confirmedMovement])).rows[0].count),1);assertions++;
+  let confirmedPlan=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias.financial_plans[account+':ARS:2026-01'];
+  assert.equal(confirmedPlan.scenarios.length,1);assert.equal(confirmedPlan.confirmedExpenses[toConfirm.scenarioId].importe,120);assert.equal(confirmedPlan.income,1000);assertions++;
+  res=await run(confirmPlannedExpense,{...confirmBase,scenarioId:confirmedPlan.scenarios[0].id,existingMovementId:confirmedMovement});assert.equal(res.code,200,JSON.stringify(res.body));assert.equal(res.body.idMovimiento,confirmedMovement);assertions++;
+  res=await run(savePlan,{...confirmBase,plan:planBefore});assert.equal(res.code,200,JSON.stringify(res.body));
+  confirmedPlan=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias.financial_plans[account+':ARS:2026-01'];assert.equal(confirmedPlan.scenarios.length,0);assert.equal(Object.keys(confirmedPlan.confirmedExpenses).length,2);assertions++;
+  res=await run(confirmPlannedExpense,{...confirmBase,cuenta:second,scenarioId:'foreign'});assert.equal(res.code,403);assertions++;
+  res=await run(confirmPlannedExpense,{...confirmBase,mes:'2099-01',scenarioId:'future'});assert.equal(res.code,400);assertions++;
   console.log(`PASS: ${assertions} PostgreSQL integration assertions. Fixtures are rolled back.`);
 } finally {
   try{await client.query('ROLLBACK');}finally{await client.end();}

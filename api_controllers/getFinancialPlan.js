@@ -1,4 +1,5 @@
 import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
+import { scenarioItems } from '../api_lib/financial-plans.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 import { readAll } from '../api_lib/read-all.js';
 import { planMonth, rollingMonths } from '../shared/financial-model.js';
@@ -28,7 +29,8 @@ export default async function handler(req,res) {
     const state=logs?.[0]?.contexto || {};
     rows.forEach(r=>{r.pagado=!!state[r.id_movimiento]?.pagado;});
     const byAccount=selected.map(account=>({...account,months:months.map(month=>{
-      const plan=plans[`${account.id_cuenta_principal}:${moneda}:${month}`] || {};
+      const stored=plans[`${account.id_cuenta_principal}:${moneda}:${month}`] || {};
+      const plan={...stored,scenarios:scenarioItems(stored)};
       return {mes:month,plan,...planMonth(rows.filter(r=>r.id_cuenta_principal===account.id_cuenta_principal && r.fecha.slice(0,7)===month),plan,moneda)};
     })}));
     const totals=months.map((month,index)=>{
@@ -38,6 +40,6 @@ export default async function handler(req,res) {
       return total;
     });
     return res.status(200).json({success:true,cuenta,mes,moneda,accounts:byAccount,months:totals,
-      cobertura:'Incluye solo operaciones y presupuestos cargados. El margen es presupuestario; no es saldo bancario. Los escenarios no modifican gastos reales.'});
+      cobertura:'Calculado con tus ingresos, gastos, ahorro y presupuestos cargados. Los gastos por confirmar también se descuentan de «Te quedaría». Este cálculo no es el saldo de tu banco.'});
   } catch(error) {return res.status(error.status||500).json({success:false,error:error.status?error.message:'No se pudo consultar la planificación.'});}
 }

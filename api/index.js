@@ -1,4 +1,5 @@
 import getFinancialPlan from '../api_controllers/getFinancialPlan.js';
+import admin_confirmPlannedExpense from '../api_controllers/admin_confirmPlannedExpense.js';
 import admin_saveFinancialPlan from '../api_controllers/admin_saveFinancialPlan.js';
 import createMovimientosBatch from '../api_controllers/createMovimientosBatch.js';
 import admin_deleteAhorroSubcuenta from '../api_controllers/admin_deleteAhorroSubcuenta.js';
@@ -54,7 +55,7 @@ import searchTickers from '../api_controllers/searchTickers.js';
 import admin_saveUserPreferences from '../api_controllers/admin_saveUserPreferences.js';
 import { authenticateUser } from '../api_lib/auth.js';
 import { atomicRequest } from '../api_lib/transaction.js';
-import { validateFinancialInput, inputError } from '../api_lib/validation.js';
+import { validateFinancialInput, inputError, isWriteEndpoint } from '../api_lib/validation.js';
 
 
 async function dispatch(req, res) {
@@ -63,6 +64,7 @@ async function dispatch(req, res) {
     
     switch(endpoint) {
       case 'getFinancialPlan': return await getFinancialPlan(req,res);
+      case 'admin_confirmPlannedExpense': return await admin_confirmPlannedExpense(req,res);
       case 'admin_saveFinancialPlan': return await admin_saveFinancialPlan(req,res);
       case 'admin_deleteAhorroSubcuenta': return await admin_deleteAhorroSubcuenta(req, res);
       case 'admin_deleteCategoria': return await admin_deleteCategoria(req, res);
@@ -136,7 +138,7 @@ export default async function handler(req,res) {
   try {
     const publicEndpoints=['getConfig','telegramWebhook','sendReminders'];
     if (!publicEndpoints.includes(endpoint) && !await authenticateUser(req,res)) return;
-    const writes=/^(create|update|delete|admin_save|admin_delete)/.test(endpoint) || endpoint==='togglePago';
+    const writes=isWriteEndpoint(endpoint);
     if(writes) {
       if(req.method!=='POST') return res.status(405).json({success:false,error:'Method Not Allowed'});
       let body=req.body; if(typeof body==='string') { try { body=JSON.parse(body); } catch { return res.status(400).json({success:false,error:'JSON inválido.'}); } }

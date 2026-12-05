@@ -54,6 +54,8 @@ export class Modal {
     onCancel     = null
   } = {}) {
     this.#previousFocus=document.activeElement;
+    // The previous action's acknowledgement must not cover a new form's buttons.
+    App.Toast?.dismissSuccess?.();
     this.#onConfirm = onConfirm;
     this.#onCancel  = onCancel;
 

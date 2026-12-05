@@ -56,6 +56,10 @@ export class ToastManager {
     this.#show('info', mensaje, duration);
   }
 
+  dismissSuccess() {
+    this.#container.querySelectorAll('.toast-success').forEach(toast=>this.#dismiss(toast));
+  }
+
   // --- SECCIÓN 2: PRIVADOS ---
 
   /** Crea e inyecta el contenedor de toasts en el DOM */

@@ -1,6 +1,7 @@
 import { getSupabaseClient } from '../api_lib/supabase.js';
 import { inputError } from '../api_lib/validation.js';
 import { rollingMonths } from '../shared/financial-model.js';
+import crypto from 'node:crypto';
 
 export default async function handler(req,res) {
   const db=getSupabaseClient(req),userId=req.user.id;
@@ -21,14 +22,16 @@ export default async function handler(req,res) {
     if(categoryError) throw categoryError;
     if(budgets.some(b=>!categories.some(c=>c.id_categoria===b.category && (!c.user_id || c.user_id===userId) && c.tipo_mov==='EGRESO'))) throw inputError('Categoría no disponible.',403);
   }
-  const scenarios=(plan.scenarios||[]).map(s=>({description:String(s.description||'Simulación').trim().slice(0,160),amount:amount(s.amount)}));
+  const scenarios=(plan.scenarios||[]).map(s=>({id:typeof s.id==='string' && /^[\w-]{1,80}$/.test(s.id)?s.id:crypto.randomUUID(),description:String(s.description||'Gasto previsto').trim().slice(0,160),amount:amount(s.amount)}));
+  if(new Set(scenarios.map(s=>s.id)).size!==scenarios.length) throw inputError('Gastos previstos duplicados.');
   const clean={income:amount(plan.income),reserve:amount(plan.reserve),budgets,scenarios};
   const {data:profile,error:profileError}=await db.from('perfiles_usuario').select('preferencias').eq('id',userId).maybeSingle();
   if(profileError) throw profileError;
   const preferences=profile?.preferencias || {},plans={...(preferences.financial_plans||{})};
   for(const month of months) {
     const key=`${cuenta}:${moneda}:${month}`;
-    plans[key]=reserveOnly ? {...(plans[key] || {}),reserve:clean.reserve} : {...clean,scenarios:month===mes?scenarios:[]};
+    const confirmations=plans[key]?.confirmedExpenses || {};
+    plans[key]=reserveOnly ? {...(plans[key] || {}),reserve:clean.reserve} : {...clean,confirmedExpenses:confirmations,scenarios:month===mes?scenarios.filter(s=>!Object.hasOwn(confirmations,s.id)):[]};
   }
   const result=await db.from('perfiles_usuario').upsert({id:userId,preferencias:{...preferences,financial_plans:plans},updated_at:new Date().toISOString()},{onConflict:'id'});
   if(result.error) throw result.error;

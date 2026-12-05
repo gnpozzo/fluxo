@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TransactionQuery,atomicRequest } from '../api_lib/transaction.js';
 import { readAll } from '../api_lib/read-all.js';
+import { isWriteEndpoint } from '../api_lib/validation.js';
+
+test('forecast confirmation is routed through authentication and atomic writes',()=>{
+  assert.equal(isWriteEndpoint('admin_confirmPlannedExpense'),true);
+  assert.equal(isWriteEndpoint('getFinancialPlan'),false);
+});
 
 test('transactional reads paginate all savings instead of truncating the balance',async()=>{
   const statements=[];
