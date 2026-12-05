@@ -356,7 +356,8 @@ DATOS DEL USUARIO Y CONTEXTO PATRIMONIAL ACTUAL:
 - Desglose Fijos vs Variables (Auditoría de Salud Financiera):
   * Gastos Fijos Ineludibles (Impuestos, Servicios, Alquiler, Educación, Salud, Seguros): $${financialContext.gastosFijosTotal.toLocaleString('es-AR')}
   * Gastos Variables Discrecionales (Ocio, Salidas, Compras): $${financialContext.gastosVariablesTotal.toLocaleString('es-AR')}
-  * Resultado operativo (Ingresos - todos los gastos; no saldo bancario): $${financialContext.margenAhorroReal.toLocaleString('es-AR')}
+  * Resultado operativo (Ingresos - todos los gastos; no saldo bancario): $${balanceMes.toLocaleString('es-AR')}
+  * Margen después del ahorro previsto y registrado: $${financialContext.margenAhorroReal.toLocaleString('es-AR')}
 - Tarjetas de Crédito y Salud Financiera:
   * Consumo TC este mes: $${financialContext.deudaTarjetasTotal.toLocaleString('es-AR')} (${financialContext.consumoTCPctSobreIngresos}% de ingresos)
   * Tope TC actual configurado: ${financialContext.topeTCActual?.topePorcentaje || 25}%
@@ -369,9 +370,9 @@ DATOS DEL USUARIO Y CONTEXTO PATRIMONIAL ACTUAL:
 
 CONDICIONES MACROECONÓMICAS Y MERCADO FINANCIERO:
 - Dólar MEP: $${marketContext.dolarMEP} | CCL: $${marketContext.dolarCCL} | Blue: $${marketContext.dolarBlue} | Oficial: $${marketContext.dolarOficial}
-- Riesgo País: ${marketContext.riesgoPais} pb | Inflación mensual estimada: ${marketContext.inflacionEstimadaMensual}
-- Rendimiento LECAPs: ${marketContext.tasaLECAPsMensualTNA} | ONs Hard Dollar: ${marketContext.rendimientoONsUSD}
-- CEDEARs destacados: ${marketContext.cedearsDestacados.join(', ')}
+- Riesgo País: ${marketContext.riesgoPais ?? 'No disponible'}
+- Inflación, tasas, rendimientos y CEDEARs destacados: no hay datos verificados disponibles.
+- ${marketContext.datosNoDisponibles}
 
 FORMATO: Escribe con elegancia, precisión profesional en español y negritas destacadas. Evita encabezados gigantes ### o bloques de código \`\`\`.`;
 

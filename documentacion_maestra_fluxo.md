@@ -1,6 +1,6 @@
 # Documentación maestra de Fluxo
 
-Actualizada el **4 de diciembre de 2026**, Argentina. Versión **6.8.0**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
+Actualizada el **5 de diciembre de 2026**, Argentina. Versión **6.8.1**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
 
 ## Estado y alcance actuales
 
@@ -618,3 +618,9 @@ No se migran ni modifican datos reales. Las compras históricas sin ruta explíc
 - 46 comprobaciones PostgreSQL aprobadas en una transacción externa revertida: objetivo sin alterar el resto del plan, saldo de alcancía, creación/edición en USD, normalización histórica y recorrido ahorro → bróker → compra → venta → retiro.
 - Navegador con identidad sintética y API simulada: objetivo mensual conservando presupuestos, alta de retiro del bróker, formularios, navegación, CSP y pruebas responsive existentes, sin errores JavaScript.
 - Build de producción correcto y auditoría de dependencias sin vulnerabilidades reportadas. No se ejecutaron migraciones ni cambios de movimientos reales como parte de esta versión.
+
+## Corrección FluxoAI — 6.8.1, 5 de diciembre de 2026
+
+El endpoint `aiAdvisor` intentaba ejecutar `.join()` sobre `marketContext.cedearsDestacados`, eliminado al dejar de usar datos de mercado ficticios. El armado del prompt fallaba antes de consultar Gemini y devolvía un 500 genérico. Se eliminaron esas referencias obsoletas y se indican explícitamente los datos de mercado que no están disponibles. Se corrigió además la etiqueta del contexto: resultado operativo y margen después del ahorro son cifras distintas.
+
+Regresión reproducida con la consulta «cuando cobro el aguinaldo?»: antes del arreglo, 500 con `Cannot read properties of undefined (reading 'join')`; después, 200 y llegada al proveedor simulado. La prueba comprueba que el prompt no incluya valores `undefined`. No consulta Gemini real ni utiliza información financiera real. Suite completa: 38 pruebas aprobadas, sintaxis válida en 116 archivos y build correcto. No requiere migración ni modificación de movimientos.
