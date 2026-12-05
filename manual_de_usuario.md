@@ -220,3 +220,10 @@ Ejemplo ilustrativo: esperás un ajuste de matrícula de $100.000 en marzo.
 5. Si pagaste por transferencia, débito o efectivo, marcá el movimiento como pagado cuando corresponda. Si fue con tarjeta, cargá primero el consumo en Tarjetas, vinculalo al confirmar y registrá el pago del resumen desde Tarjetas.
 
 **Te quedaría este mes** incluye ingresos esperados, gastos cargados, repeticiones estimadas, presupuesto restante, ahorro y gastos por confirmar. **Te queda según lo cargado**, en la tarjeta del resumen, usa los movimientos y el ahorro; el plan agrega además tus presupuestos y gastos previstos. Ninguno representa el saldo de tu banco.
+
+
+## Ayudas «!» (6.10.0)
+
+Buscá el **!** junto a los indicadores, gráficos y campos financieros. Explica qué estás viendo, cómo se calcula y qué datos incluye. Por ejemplo, la ayuda de «Te quedaría este mes» detalla qué gastos, presupuestos y ahorro se descuentan; la de Tarjetas aclara los vencimientos y los impuestos conocidos.
+
+En PC, pasá el mouse o hacé clic. También podés llegar con Tab y abrir con Enter. En celular o tablet, tocá el **!**. Para cerrar, tocá otra vez, tocá afuera o presioná Escape. Si estás dentro de un formulario, el primer Escape cierra la ayuda y deja el formulario abierto.

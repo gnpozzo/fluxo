@@ -122,6 +122,15 @@ try {
    if(width<=900) await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
    const overflow=await page.evaluate(()=>{const content=document.querySelector('.main-content');return document.documentElement.scrollWidth>innerWidth+2 || content.scrollWidth>content.clientWidth+2;});
    assert.equal(overflow,false,'page overflow in '+name+' at '+width);
+   const view={Resumen:'dashboard',Tarjetas:'tarjetas','Gastos compartidos':'cc',Ahorro:'ahorro',Inversiones:'inversiones'}[name];
+   const help='#vista-'+view+' .finset-kpi-title .context-help-trigger';
+   await page.waitForSelector(help);
+   await click(help);await page.waitForFunction(()=>!document.getElementById('fluxo-context-help').hidden);
+   assert.ok(await page.$eval('#fluxo-context-help',el=>{const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+1 && r.top>=0 && r.bottom<=innerHeight+1;}),'tooltip fits '+name+' '+width);
+   assert.equal(await page.$eval(help,el=>el.getAttribute('aria-describedby')),'fluxo-context-help');
+   await page.keyboard.press('Escape');assert.equal(await page.$eval('#fluxo-context-help',el=>el.hidden),true);
+   await page.mouse.move(0,0);
+
   }
   await openNavigation(width);
   await click('#tab-btn-tarjetas');
@@ -447,7 +456,13 @@ try {
  assert.equal(await page.$eval('#modal-financial-plan input[name=income]',el=>el.value),'1000','plan survives reload from its API');
  assert.ok(await page.$eval('#modal-financial-plan .modal-dialog',el=>el.getBoundingClientRect().right<=innerWidth));
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-financial-plan')).opacity==='1');
- await page.screenshot({path:'.audit.local/planning-mobile.png'});await page.keyboard.press('Escape');
+ await page.screenshot({path:'.audit.local/planning-mobile.png'});
+ await page.waitForSelector('#modal-financial-plan .context-help-trigger');
+ const modalHelp='#modal-financial-plan .context-help-trigger';
+ await page.focus(modalHelp);await page.waitForFunction(()=>!document.getElementById('fluxo-context-help').hidden);
+ await page.keyboard.press('Enter');await page.keyboard.press('Escape');
+ assert.equal(await page.$eval('#modal-financial-plan',el=>el.classList.contains('modal-open')),true,'Escape closes help before modal');
+ await page.keyboard.press('Escape');
 
  // Confirm a forecast from the mobile modal, reviewing actual amount and date.
  await page.waitForFunction(()=>!document.querySelector('#modal-financial-plan.modal-open'));
@@ -538,6 +553,12 @@ try {
  assert.equal(await phone.evaluate(()=>document.documentElement.clientWidth),412,'mobile layout viewport matches CSS width');
  assert.ok(await phone.$eval('.app-header',el=>el.getBoundingClientRect().height<145));
  assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2 || document.querySelector('.main-content').scrollWidth>document.querySelector('.main-content').clientWidth+2),false);
+ const phoneHelp='#dash-kpi-grid .context-help-trigger';
+ await phone.waitForSelector(phoneHelp);await phone.tap(phoneHelp);
+ await phone.waitForFunction(()=>!document.getElementById('fluxo-context-help').hidden);
+ assert.ok(await phone.$eval('#fluxo-context-help',el=>{const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+1 && r.top>=0 && r.bottom<=innerHeight+1;}));
+ await phone.screenshot({path:'.audit.local/help-touch-mobile.png'});
+ await phone.tap(phoneHelp);assert.equal(await phone.$eval('#fluxo-context-help',el=>el.hidden),true,'second tap closes help');
  await phone.screenshot({path:'.audit.local/responsive-android-top.png'});
  await phone.$eval('#dash-widget-movimientos',el=>el.scrollIntoView({block:'start'}));
  await phone.screenshot({path:'.audit.local/responsive-android-ledger.png'});

@@ -115,7 +115,7 @@ export class AhorroModule extends BaseModule {
     // Scorecard 3: Consolidado ARS
     const valConsolEl = document.getElementById('aho-kpi-val-consol');
     const subConsolEl = document.getElementById('aho-kpi-sub-consol');
-    if (valConsolEl) valConsolEl.textContent = App.Utils.formatearMoneda(kpis.consolidadoArs);
+    if (valConsolEl) valConsolEl.textContent = kpis.consolidadoArs==null?'Ver ARS y USD':App.Utils.formatearMoneda(kpis.consolidadoArs);
     if (subConsolEl) {
       subConsolEl.textContent = this.#cotizacion?.fecha
         ? `Cotización: ${App.Utils.formatearFecha(this.#cotizacion.fecha)}`

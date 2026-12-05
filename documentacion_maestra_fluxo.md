@@ -1,6 +1,6 @@
 # Documentación maestra de Fluxo
 
-Actualizada el **5 de diciembre de 2026**, Argentina. Versión **6.9.0**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
+Actualizada el **5 de diciembre de 2026**, Argentina. Versión **6.10.0**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
 
 ## Estado y alcance actuales
 
@@ -635,3 +635,14 @@ Regresión reproducida con la consulta «cuando cobro el aguinaldo?»: antes del
 
 
 Validación de 6.9.0: 41 pruebas Node aprobadas; 53 comprobaciones PostgreSQL con rollback; navegador con API simulada, incluyendo confirmación de importe real desde celular y recorridos responsive. Se corrigió también la superposición de avisos de éxito al abrir otro modal: se retira el aviso anterior para que no tape sus botones. Los presupuestos y gastos reales del usuario no se modificaron durante las pruebas.
+
+
+## Ayudas contextuales — 6.10.0, 5 de diciembre de 2026
+
+`ContextHelp` y `HelpCatalog` agregan botones **!** a indicadores, gráficos, planificación y campos financieros reconocidos. El catálogo reúne más de 65 explicaciones concretas, con reglas por módulo, fórmulas, exclusiones y ejemplos. No se genera una explicación genérica para una etiqueta desconocida o el nombre arbitrario de un registro.
+
+El contenido se inserta como texto, sin interpretar HTML del usuario. Un único popup `role=tooltip` usa `aria-describedby` y botones con nombre accesible y foco visible. Se abre por hover, foco o clic/toque. Escape cierra primero la ayuda; clic externo, segundo toque, scroll y cambio de vista la descartan. Se interceptan los eventos de la ayuda para que no activen las tarjetas o formularios de fondo. El popup se mantiene dentro del viewport y usa los colores del tema. La observación de contenido dinámico vuelve a asociar ayudas a las vistas y modales sin duplicar botones.
+
+Se corrigió además el consolidado de Ahorro cuando el backend indica `null`: muestra «Ver ARS y USD», en lugar de presentar cero como si fuera un valor convertido. Los saldos en moneda nativa siguen visibles por separado.
+
+Validación: 43 pruebas Node y sintaxis de 121 archivos; build de producción correcto; navegador con API simulada, cinco secciones en PC/tablet/celular, ayudas dentro de viewport, asociación accesible, teclado dentro de modal, cierre con Escape y apertura/cierre con toque en móvil real emulado. Se revisó una captura del popup en celular. No requiere migración ni cambia movimientos del usuario.

@@ -52,3 +52,5 @@ window.App.Modules.admin=lazyModule('admin',()=>import('./modules/AdminModule.js
 import './core/AppInit.js';
 import { installPresentation } from './core/Presentation.js';
 installPresentation();
+import { installContextHelp } from './components/ContextHelp.js';
+installContextHelp();
