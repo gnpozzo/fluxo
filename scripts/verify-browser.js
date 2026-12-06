@@ -35,7 +35,7 @@ const server=http.createServer((req,res)=>{
    const body=JSON.parse(raw),currency=body.moneda||'ARS';
    res.setHeader('Content-Type','application/json');
    if(req.url==='/api/admin_confirmPlannedExpense') {confirmationRequests.push(body);res.statusCode=410;res.end(JSON.stringify({success:false}));return;}
-   if(req.url==='/api/admin_saveFinancialPlan') {planRequests.push(body);const store=body.reserveOnly?actualPlans:plans;for(const month of rollingMonths(body.mes,body.repeat||1)){const key=`${body.cuenta}:${currency}:${month}`;store[key]=body.reserveOnly?{...store[key],reserve:body.plan.reserve}:{...body.plan,scenarios:month===body.mes?(body.plan.scenarios||[]).map((s,i)=>({...s,id:s.id||`item-${month}-${i}`})):(store[key]?.scenarios||[]),incomes:month===body.mes?body.plan.incomes||[]:(store[key]?.incomes||[])};}res.end(JSON.stringify({success:true}));return;}
+   if(req.url==='/api/admin_saveFinancialPlan') {planRequests.push(body);const store=body.reserveOnly?actualPlans:plans;for(const month of rollingMonths(body.mes,body.repeat||1)){const key=`${body.cuenta}:${currency}:${month}`;store[key]=body.reserveOnly?{...store[key],reserve:body.plan.reserve,reserveInformational:body.plan.reserveInformational===true}:{...body.plan,scenarios:month===body.mes?(body.plan.scenarios||[]).map((s,i)=>({...s,id:s.id||`item-${month}-${i}`})):(store[key]?.scenarios||[]),incomes:month===body.mes?body.plan.incomes||[]:(store[key]?.incomes||[])};}res.end(JSON.stringify({success:true}));return;}
    const store=body.actualSavings?actualPlans:plans;
    const accounts=[account,emptyAccount].filter(a=>body.cuenta==='ALL'||a.id_cuenta_principal===body.cuenta).map(a=>({...a,months:rollingMonths(body.mes).map(mes=>{const plan=store[`${a.id_cuenta_principal}:${currency}:${mes}`]||{};const expenses=virtualExpenses(store,a.id_cuenta_principal,currency,mes);return {mes,plan,virtualExpenses:expenses,...planMonth([],{...plan,scenarios:expenses},currency)};})}));
    const months=rollingMonths(body.mes).map((mes,index)=>{const total={mes};for(const key of ['ingresosVirtuales','baseRegistrada','resultadoPrevisto','egresosPendientes','comprometido','estimado','presupuestado','reservaPrevista','escenarios','margenPlanificado','margenEscenario'])total[key]=accounts.reduce((n,a)=>n+a.months[index][key],0);return total;});
@@ -491,7 +491,8 @@ try {
  await page.$eval('#aho-plan-reserve',el=>el.value='250');
  await click('#modal-aho-plan .modal-confirm');
  await page.waitForFunction(()=>!document.querySelector('#modal-aho-plan.modal-open'));
- assert.equal(planRequests.at(-1).reserveOnly,true);assert.equal(planRequests.at(-1).plan.reserve,250);
+ assert.equal(planRequests.at(-1).reserveOnly,true);assert.equal(planRequests.at(-1).plan.reserve,250);assert.equal(planRequests.at(-1).plan.reserveInformational,true);
+ await page.waitForFunction(()=>document.querySelector('#aho-monthly-target')?.textContent.includes('250,00'));
  assert.equal(plans[`${planRequests.at(-1).cuenta}:ARS:${planRequests.at(-1).mes}`].budgets[0].amount,400);assert.equal(plans[`${planRequests.at(-1).cuenta}:ARS:${planRequests.at(-1).mes}`].reserve,100);
  await openNavigation(1440);await click('#tab-btn-inversiones');
  await page.waitForSelector('#inv-registrar-transferencia',{visible:false});

@@ -20,6 +20,8 @@ const common={
   'cuenta':entry('Cuenta seleccionada','Separa Personal, Hogar y los demás ámbitos que creaste. La planificación puede sumar tus cuentas con «Todos los ámbitos»; para editar un escenario, seleccioná una cuenta.'),
   'meses a mostrar':entry('Período de la proyección','Muestra 3, 6 o 12 meses desde el mes seleccionado. Cambia lo que ves, sin crear ni repetir movimientos por sí solo.'),
   'cuenta asociada':entry('Cuenta asociada','Determina a qué cuenta pertenece esta tarjeta, alcancía o contacto. Elegí Hogar o Personal según dónde quieras organizar y consultar sus registros.'),
+  'meta de ahorro en ars':entry('Meta mensual en pesos','Es una referencia para organizar tu ahorro. Se guarda por cuenta y mes, sin crear depósitos ni reducir el disponible.'),
+  'meta de ahorro en usd':entry('Meta mensual en dólares','Se guarda en dólares para esta cuenta y mes. No se convierte a pesos ni reduce el disponible del Resumen.'),
   'moneda':entry('Moneda del registro','ARS y USD se guardan y calculan por separado. Una equivalencia informativa no cambia la moneda de la operación ni crea una compra o venta de dólares.'),
   'tipo de movimiento':entry('Ingreso o gasto','Ingreso es dinero que recibís; gasto es un consumo. Los aportes y retiros de ahorro, inversiones y pagos de tarjeta tienen reglas propias para no contarse como sueldo ni duplicar consumos.'),
   'categoria':entry('Categoría del gasto','Agrupa movimientos del mismo rubro y permite filtrarlos. Los gastos cargados en una categoría consumen el presupuesto que le asignaste.'),
@@ -48,7 +50,7 @@ const common={
 
 const scopes={
   dashboard:{
-    'te queda segun lo cargado':entry('Cómo se calcula lo que te queda','Ingresos menos gastos cargados del mes, menos el flujo neto hacia ahorro o inversión y el aporte pendiente al objetivo de ahorro. Los pagos de tarjeta no duplican consumos. El simulador separado permite probar presupuestos e importes virtuales.'),
+    'te queda segun lo cargado':entry('Cómo se calcula lo que te queda','Ingresos menos gastos cargados del mes, menos el flujo neto hacia ahorro o inversión y, si hay una reserva activa, su aporte pendiente. Las metas informativas no se descuentan. Los pagos de tarjeta no duplican consumos. El simulador separado permite probar presupuestos e importes virtuales.'),
     'ingresos totales':entry('Ingresos del mes','Suma de ingresos registrados en esta cuenta, mes y moneda. Incluye la parte del sueldo asignada a esta cuenta. No suma retiros de ahorro, ventas de inversiones ni compensaciones de tarjeta como ingresos corrientes.'),
     'gastos totales':entry('Gastos del mes','Suma de consumos cargados del mes y moneda, tanto pagados como pendientes. Excluye pagos de resumen y transferencias a ahorro o inversión para no descontarlos dos veces.'),
     'flujo de fondos':entry('Ingresos y gastos por mes','Compara los movimientos registrados en cada mes. Balance es ingresos menos consumo, antes del ahorro y los presupuestos. Las repeticiones futuras son estimaciones y solo se incluyen los datos cargados.'),
@@ -70,7 +72,7 @@ const scopes={
     'ahorro en pesos':entry('Saldo acumulado en ARS','Todos los depósitos menos los retiros registrados en pesos hasta el fin del mes seleccionado. No es solo el ahorro de ese mes. El objetivo mensual no se suma al saldo.'),
     'ahorro en dolares':entry('Saldo acumulado en USD','Todos los depósitos menos los retiros registrados en dólares hasta el fin del mes seleccionado. Las equivalencias en pesos son informativas y dependen de una cotización disponible.'),
     'total consolidado':entry('Consolidación de alcancías','No se suman directamente pesos con dólares. Si hay ahorro en ambas monedas sin una conversión verificada, consultá los saldos separados en lugar de interpretar este indicador como un total convertido.'),
-    'ahorro del mes':entry('Objetivo mensual y aportes','Configurar cuánto querés ahorrar reduce el margen previsto, pero no crea un depósito. Los aportes registrados cubren el objetivo. Un retiro a cuenta corriente libera margen sin volver a exigir el aporte ya realizado.'),
+    'ahorro del mes':entry('Meta mensual informativa','La meta expresa cuánto querés ahorrar. No crea depósitos ni reduce el disponible del Resumen. Los saldos de las alcancías solo cambian al registrar aportes o retiros.'),
     'flujo de ahorro':entry('Aportes y retiros por mes','Agrupa depósitos y retiros registrados para ver cómo cambia tu ahorro. El saldo acumulado de las alcancías usa también movimientos de meses anteriores.'),
     'distribucion por alcancias':entry('Dónde está tu ahorro','Compara los saldos registrados de tus alcancías. Cada saldo resulta de sus depósitos menos retiros hasta el período seleccionado; los objetivos previstos no se incluyen como dinero depositado.'),
     'mis alcancias':entry('Ahorro por objetivo','Cada alcancía tiene su moneda y sus aportes y retiros. Pasar dinero al bróker reduce la alcancía y se registra desde Ahorro con Inversiones como contraparte.'),

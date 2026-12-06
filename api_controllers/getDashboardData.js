@@ -1,6 +1,6 @@
 import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
 import { monthBounds } from '../shared/finance.js';
-import { summarize, savingAvailability, financialKind, evolution, rollingMonths, certainty } from '../shared/financial-model.js';
+import { summarize, savingAvailability, effectiveSavingsTarget, financialKind, evolution, rollingMonths, certainty } from '../shared/financial-model.js';
 import { operationInfo } from '../shared/operation.js';
 import { readAll, readInBatches } from '../api_lib/read-all.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
@@ -94,7 +94,7 @@ export default async function handler(req, res) {
     const {data:profile, error:profileError} = await supabase.from('perfiles_usuario').select('preferencias').eq('id',userId).maybeSingle();
     if (profileError) throw profileError;
     for (const currency of ['ARS','USD']) {
-      const goal = profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${monthKey}`]?.reserve;
+      const goal = effectiveSavingsTarget(profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${monthKey}`]);
       Object.assign(kpisPorMoneda[currency], savingAvailability(kpisPorMoneda[currency], goal));
     }
     // Consulta histórica y proyectada para evolución temporal (12 meses móviles + resto del año en curso)
@@ -124,7 +124,7 @@ export default async function handler(req, res) {
     const months = rollingMonths(startRange.slice(0, 7), 23);
     const evolucionPorMoneda = { ARS: evolution(histMovs, months, 'ARS'), USD: evolution(histMovs, months, 'USD') };
     for(const currency of ['ARS','USD']) for(const item of evolucionPorMoneda[currency]) {
-      Object.assign(item,savingAvailability(item,profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${item.mes}`]?.reserve));
+      Object.assign(item,savingAvailability(item,effectiveSavingsTarget(profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${item.mes}`])));
     }
     const evolucionMensual = evolucionPorMoneda.ARS;
     return res.status(200).json({

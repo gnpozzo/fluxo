@@ -2,7 +2,7 @@ import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
 import { scenarioItems, virtualExpenses } from '../api_lib/financial-plans.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 import { readAll } from '../api_lib/read-all.js';
-import { planMonth, rollingMonths } from '../shared/financial-model.js';
+import { planMonth, rollingMonths, effectiveSavingsTarget } from '../shared/financial-model.js';
 import { monthBounds } from '../shared/finance.js';
 
 export default async function handler(req,res) {
@@ -34,7 +34,7 @@ export default async function handler(req,res) {
       const stored=plans[`${account.id_cuenta_principal}:${moneda}:${month}`] || {};
       const plan={...stored,scenarios:scenarioItems(stored)};
       const expenses=body.actualSavings===true?[]:virtualExpenses(plans,account.id_cuenta_principal,moneda,month);
-      return {mes:month,plan,virtualExpenses:expenses,...planMonth(rows.filter(r=>r.id_cuenta_principal===account.id_cuenta_principal && r.fecha.slice(0,7)===month),{...plan,scenarios:expenses,actualReserve:preferences.financial_plans?.[`${account.id_cuenta_principal}:${moneda}:${month}`]?.reserve||0},moneda)};
+      return {mes:month,plan,virtualExpenses:expenses,...planMonth(rows.filter(r=>r.id_cuenta_principal===account.id_cuenta_principal && r.fecha.slice(0,7)===month),{...plan,scenarios:expenses,actualReserve:effectiveSavingsTarget(preferences.financial_plans?.[`${account.id_cuenta_principal}:${moneda}:${month}`])},moneda)};
     })}));
     const totals=months.map((month,index)=>{
       const items=byAccount.map(a=>a.months[index]);

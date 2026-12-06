@@ -1,6 +1,6 @@
 # Documentación maestra de Fluxo
 
-Actualizada el **5 de diciembre de 2026**, Argentina. Versión **6.11.1**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
+Actualizada el **6 de diciembre de 2026**, Argentina. Versión **6.11.2**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
 
 ## Estado y alcance actuales
 
@@ -664,3 +664,11 @@ Verificación: pruebas unitarias de separación entre escenarios, objetivos y re
 Se corrige la prioridad en `financialKind`: una compra de tarjeta es consumo aunque su categoría tenga el identificador reservado de ahorro o inversión. Los vínculos con depósitos o inversiones reales conservan prioridad como prueba del origen; los pagos del resumen siguen excluidos del consumo. La regla es compartida por Resumen, gráficos, disponibilidad, simulación y contexto de IA. No se modifican importes, cuotas ni resúmenes bancarios para corregir la clasificación.
 
 Regresión verificada con compras mal categorizadas, depósitos e inversiones con origen real y pagos de tarjeta. La conciliación de una planilla mensual requiere comparar conceptos y consumos vinculados: no se agrega como gasto independiente un servicio ya incluido en el resumen, ni se convierte una meta de ahorro en un depósito. Las hipótesis del simulador se mantienen separadas de ingresos y gastos programados que el usuario pide registrar en sus cuentas.
+
+## Metas mensuales informativas y conciliación — 6.11.2, 6 de diciembre de 2026
+
+Los objetivos mensuales configurados desde Ahorro se guardan con `reserveInformational:true`: conservan su importe y visibilidad, sin reducir el disponible ni crear depósitos. La regla se aplica al Resumen, evolución mensual y base del simulador. Las reservas activas heredadas conservan su semántica hasta ser modificadas; los clientes antiguos preservan el modo informativo de metas existentes al guardar un importe.
+
+En la conciliación de la planilla se distinguen movimientos programados, consumos de tarjeta y metas informativas. Los ingresos extraordinarios y gastos programados confirmados por el usuario se registran en sus cuentas; las copias importadas en escenarios se retiran. No se crean diferencias anónimas para forzar los totales estimativos de Visa a coincidir con una planilla. Se preservan el detalle del resumen y los mayores importes bancarios, salvo cambios identificados y confirmados. Los cargos faltantes aprobados por el usuario se identifican como proyecciones y no como nuevos comprobantes bancarios. Los respaldos, importes privados y decisiones de conciliación se conservan fuera de Git.
+
+Verificación: regresión para metas informativas, persistencia transaccional y compatibilidad de clientes anteriores; comprobación de disponibilidad sin reservas ficticias, moneda nativa y clasificación de compras vinculadas.

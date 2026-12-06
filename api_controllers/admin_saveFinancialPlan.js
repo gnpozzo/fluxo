@@ -33,7 +33,7 @@ export default async function handler(req,res) {
   const preferences=profile?.preferencias || {},store=reserveOnly?'financial_plans':'virtual_financial_plans',plans={...(preferences[store]||{})};
   for(const month of months) {
     const key=`${cuenta}:${moneda}:${month}`;
-    plans[key]=reserveOnly ? {...(plans[key] || {}),reserve:clean.reserve} : {...clean,scenarios:month===mes?scenarios:(plans[key]?.scenarios||[]),incomes:month===mes?incomes:(plans[key]?.incomes||[])};
+    plans[key]=reserveOnly ? {...(plans[key] || {}),reserve:clean.reserve,reserveInformational:plan.reserveInformational===undefined?plans[key]?.reserveInformational===true:plan.reserveInformational===true} : {...clean,scenarios:month===mes?scenarios:(plans[key]?.scenarios||[]),incomes:month===mes?incomes:(plans[key]?.incomes||[])};
   }
   const result=await db.from('perfiles_usuario').upsert({id:userId,preferencias:{...preferences,[store]:plans},updated_at:new Date().toISOString()},{onConflict:'id'});
   if(result.error) throw result.error;

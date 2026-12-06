@@ -150,6 +150,9 @@ try {
   assert.equal(virtualPrefs.virtual_financial_plans[account+':ARS:2026-01'].incomes[0].amount,2100);assertions++;
   res=await run(confirmPlannedExpense,{...virtualBase,scenarioId:'any'});assert.equal(res.code,410);assertions++;
   assert.equal((await client.query('SELECT count(*) FROM public.movimientos WHERE user_id=$1',[user])).rows[0].count,beforeCount);assertions++;
+  res=await run(savePlan,{cuenta:account,mes:'2026-12',reserveOnly:true,plan:{reserve:3200000,reserveInformational:true}});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
+  const goalPrefs=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias;
+  const infoGoal=goalPrefs.financial_plans[account+':ARS:2026-12'];assert.equal(infoGoal.reserveInformational,true);assert.equal(infoGoal.reserve,3200000);assert.equal(planMonth([{tipo_mov:'INGRESO',importe:1000}],infoGoal).margenPlanificado,1000);assertions++;
   console.log(`PASS: ${assertions} PostgreSQL integration assertions. Fixtures are rolled back.`);
 } finally {
   try{await client.query('ROLLBACK');}finally{await client.end();}

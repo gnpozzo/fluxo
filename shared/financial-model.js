@@ -37,6 +37,10 @@ export function cashDirection(row, kind = financialKind(row)) {
   return 0;
 }
 
+export function effectiveSavingsTarget(plan = {}) {
+  return plan?.reserveInformational === true ? 0 : Number(plan?.reserve || 0);
+}
+
 export function savingAvailability(summary, target = 0) {
   const goal = Math.max(0, Number(target) || 0);
   const scheduledRemainder = money(Math.max(0, goal - summary.reservas));
@@ -116,7 +120,7 @@ export function planMonth(rows, plan = {}, currency = 'ARS', today = todayArgent
   const budgetRemaining = money(budgets.reduce((n, b) => n + b.remaining, 0));
   const extraIncome = money((plan.incomes||[]).reduce((n,item)=>n+Number(item.amount||0),0));
   const income = Math.max(actual.ingresos, Number(plan.income || 0)) + extraIncome;
-  const availability = savingAvailability(actual, plan.reserve);
+  const availability = savingAvailability(actual, effectiveSavingsTarget(plan));
   const reserve = availability.reservaPrevista;
   const scenarios = money((plan.scenarios || []).reduce((n, s) => n + Number(s.amount || 0), 0));
   return { ...actual, ...availability, comprometido: money(actual.egresos - estimated), estimado: money(estimated),

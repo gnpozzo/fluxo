@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summarize, rollingMonths, cardProjection, planMonth, certainty, CASH_ROUTES, savingAvailability } from '../shared/financial-model.js';
+import { summarize, rollingMonths, cardProjection, planMonth, certainty, CASH_ROUTES, savingAvailability, effectiveSavingsTarget } from '../shared/financial-model.js';
 import projection from '../api_controllers/getProyeccionTC.js';
 import planner from '../api_controllers/getFinancialPlan.js';
 import savePlan from '../api_controllers/admin_saveFinancialPlan.js';
@@ -130,4 +130,15 @@ test('credit purchases remain consumption despite a savings category; real depos
   assert.equal(summarize([{...card,id_transfer_ahorro:'actual-deposit'}]).reservas,21666.66);
   assert.equal(summarize([{...card,id_transfer_inversion:'actual-investment'}]).reservas,21666.66);
   assert.equal(summarize([{...card,id_categoria:'CAT_PAGO_TC'}]).egresos,0);
+});
+
+test('informational monthly savings goals never reserve available money or create deposits',async()=>{
+  const db=database(),base={cuenta:'mine',mes:'2026-12'};
+  await run(savePlan,{...base,reserveOnly:true,plan:{reserve:3200000,reserveInformational:true}},db);
+  const stored=db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-12'];
+  assert.equal(stored.reserve,3200000);assert.equal(effectiveSavingsTarget(stored),0);
+  const result=planMonth([{tipo_mov:'INGRESO',importe:1525322.73},expense(465415.56)],stored);
+  assert.equal(result.reservaPrevista,0);assert.equal(result.margenPlanificado,1059907.17);
+  await run(savePlan,{...base,reserveOnly:true,plan:{reserve:100}},db);
+  assert.equal(db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-12'].reserveInformational,true,'cached clients preserve informative mode');
 });

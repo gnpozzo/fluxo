@@ -91,6 +91,9 @@ export class AhorroModule extends BaseModule {
 
     this.#vistaActual = App.Store.globalCurrency || 'ARS';
     this.#dataCompleta = data;
+    const monthlyTarget=App.Store.preferencias?.financial_plans?.[`${App.Store.cuenta}:${this.#vistaActual}:${App.Store.mes}`];
+    const targetNote=document.getElementById('aho-monthly-target');
+    if(targetNote)targetNote.textContent=monthlyTarget?.reserve?`Meta del mes: ${App.Utils.formatearMonedaNativa(monthlyTarget.reserve,this.#vistaActual)} · ${monthlyTarget.reserveInformational?'informativa, no reduce el disponible':'reserva activa'}`:'Sin meta mensual definida.';
     this.#cotizacion   = data.cotizacion;
 
     const { kpis } = data;
@@ -225,8 +228,8 @@ export class AhorroModule extends BaseModule {
 
       <section class="finset-card" aria-label="Ahorro del mes" style="margin-bottom:16px;padding:16px;">
         <h3 class="finset-card-title">Ahorro del mes</h3>
-        <p class="finset-card-subtitle">El ahorro previsto reduce el disponible. Solo los aportes registrados se suman a tus alcancías.</p>
-        <button type="button" class="btn btn-outline btn-sm" id="aho-planificar-ahorro">Configurar ahorro mensual</button>
+        <p class="finset-card-subtitle">La meta es una referencia. Solo los aportes registrados se suman a tus alcancías.</p>
+        <p class="finset-card-subtitle" id="aho-monthly-target"></p><button type="button" class="btn btn-outline btn-sm" id="aho-planificar-ahorro">Configurar ahorro mensual</button>
       </section>
 
       <!-- ═══ ROW 2: ANALYTICS & INSIGHTS (Money Flow + Distribución por Alcancías) ═══ -->
@@ -1070,19 +1073,21 @@ export class AhorroModule extends BaseModule {
       const result = await App.API.fetch('/api/getFinancialPlan', {body:{cuenta,mes,moneda,actualSavings:true}});
       const plan = result.accounts?.find(a=>a.id_cuenta_principal===cuenta)?.months.find(m=>m.mes===mes)?.plan;
       const modal = this.#planModal ||= new App.Modal('modal-aho-plan');
-      modal.open({titulo:'Ahorro previsto · '+App.Utils.formatearMes(mes),confirmLabel:'Guardar objetivo',body:`
+      modal.open({titulo:'Meta de ahorro · '+App.Utils.formatearMes(mes),confirmLabel:'Guardar objetivo',body:`
         <form class="form-grid"><div class="form-group full-width">
-          <label for="aho-plan-reserve">Ahorro a apartar en ${moneda}</label>
+          <label for="aho-plan-reserve">Meta de ahorro en ${moneda}</label>
           <input id="aho-plan-reserve" class="input" type="number" min="0" step="0.01" name="reserve" required value="${Number(plan?.reserve || 0)}">
-          <small>Este importe no crea un depósito. Los aportes del mes cubren el objetivo.</small>
+          <small>Es una meta informativa: no crea depósitos ni reduce el disponible del Resumen.</small>
         </div></form>`,onConfirm:async m=>{
           if (App.Store.cuenta!==cuenta || App.Store.mes!==mes || this.#vistaActual!==moneda) throw new Error('Cambió la cuenta, el mes o la moneda. Abrí el objetivo de nuevo.');
           const reserve = Number(new FormData(m.getForm()).get('reserve'));
-          await App.API.fetch('/api/admin_saveFinancialPlan',{body:{cuenta,mes,moneda,reserveOnly:true,plan:{reserve}}});
+          await App.API.fetch('/api/admin_saveFinancialPlan',{body:{cuenta,mes,moneda,reserveOnly:true,plan:{reserve,reserveInformational:true}}});
+          const preferences=App.Store.preferencias||{},key=`${cuenta}:${moneda}:${mes}`;
+          App.Store.setPreferencias({...preferences,financial_plans:{...(preferences.financial_plans||{}),[key]:{...(preferences.financial_plans?.[key]||{}),reserve,reserveInformational:true}}});
           for (const pattern of ['FinancialPlan','getDashboardData']) App.API.invalidatePattern(pattern);
           App.Events.emit('data:changed');
           m.close();
-          App.Toast.success('Ahorro previsto guardado. No se registró un depósito.');
+          App.Toast.success('Meta guardada. El disponible no cambió.');
         }});
     } catch (e) { App.Toast.error(e.message || 'No se pudo consultar el ahorro del mes.'); }
   }
