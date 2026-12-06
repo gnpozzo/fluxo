@@ -1,6 +1,6 @@
 # Documentación maestra de Fluxo
 
-Actualizada el **5 de diciembre de 2026**, Argentina. Versión **6.11.0**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
+Actualizada el **5 de diciembre de 2026**, Argentina. Versión **6.11.1**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
 
 ## Estado y alcance actuales
 
@@ -658,3 +658,9 @@ Esta versión reemplaza la planificación embebida y la confirmación de previsi
 - Gastos compartidos admite participación propia 0% cuando se adelanta el 100% para otra persona. El saldo es un importe a cobrar, no un ingreso salarial ni evidencia de un reintegro recibido.
 
 Verificación: pruebas unitarias de separación entre escenarios, objetivos y registros; distribución de cuotas entre años y monedas; eliminación en origen; retiro de promoción. Integración PostgreSQL con rollback; navegador con API simulada y resoluciones de PC, tablet y celular. Los datos financieros privados de conciliación y sus respaldos no se publican en el repositorio.
+
+## Clasificación de consumos de tarjeta — 6.11.1, 5 de diciembre de 2026
+
+Se corrige la prioridad en `financialKind`: una compra de tarjeta es consumo aunque su categoría tenga el identificador reservado de ahorro o inversión. Los vínculos con depósitos o inversiones reales conservan prioridad como prueba del origen; los pagos del resumen siguen excluidos del consumo. La regla es compartida por Resumen, gráficos, disponibilidad, simulación y contexto de IA. No se modifican importes, cuotas ni resúmenes bancarios para corregir la clasificación.
+
+Regresión verificada con compras mal categorizadas, depósitos e inversiones con origen real y pagos de tarjeta. La conciliación de una planilla mensual requiere comparar conceptos y consumos vinculados: no se agrega como gasto independiente un servicio ya incluido en el resumen, ni se convierte una meta de ahorro en un depósito. Las hipótesis del simulador se mantienen separadas de ingresos y gastos programados que el usuario pide registrar en sus cuentas.

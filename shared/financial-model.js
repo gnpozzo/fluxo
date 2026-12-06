@@ -1,5 +1,5 @@
 import { addMonthsSafe, money, monthBounds, todayArgentina } from './finance.js';
-import { operationInfo } from './operation.js';
+import { operationInfo, isCardPurchase } from './operation.js';
 
 // One vocabulary for the ledger, charts, planner and conversational channels.
 export function financialKind(row) {
@@ -7,8 +7,13 @@ export function financialKind(row) {
   const description = String(row.descripcion || '').toLowerCase();
   if (row.is_pago_tc || category === 'CAT_PAGO_TC' || description.startsWith('pago resumen:')) return 'CARD_PAYMENT';
   if (category === 'CAT_REINTEGRO_TC' || description.startsWith('reintegro tc')) return 'INTERNAL';
-  if (row.id_transfer_ahorro || category === 'CAT_AHORRO') return 'SAVING';
-  if (row.id_transfer_inversion || category === 'CAT_INVERSION') return 'INVESTMENT';
+  if (row.id_transfer_ahorro) return 'SAVING';
+  if (row.id_transfer_inversion) return 'INVESTMENT';
+  // A credit purchase is consumption even if its category was named Ahorro/Inversión.
+  // Actual deposits and investment operations are identified by their source above.
+  if (row.tipo_mov !== 'INGRESO' && isCardPurchase(row)) return 'EXPENSE';
+  if (category === 'CAT_AHORRO') return 'SAVING';
+  if (category === 'CAT_INVERSION') return 'INVESTMENT';
   return row.tipo_mov === 'INGRESO' ? 'INCOME' : 'EXPENSE';
 }
 

@@ -4,14 +4,14 @@ Fluxo organiza movimientos, tarjetas, gastos compartidos, ahorro e inversiones e
 
 ## Estado de esta versión
 
-Versión **6.11.0**, simulador virtual separado de las cuentas reales, del 5 de diciembre de 2026.
+Versión **6.11.1**, consumos de tarjeta separados de aportes reales de ahorro, del 5 de diciembre de 2026.
 
 - Corregidos aislamiento por usuario, referencias cruzadas y permisos/RPC de Supabase.
 - Escrituras web transaccionales, rollback e idempotencia; cuotas y pagos separados por moneda.
 - Eliminadas reparaciones automáticas al consultar datos y cotizaciones ficticias.
 - Caché y contexto de IA por usuario, HTML sanitizado y módulos cargados bajo demanda.
 - Migraciones **20261005192629** y **20261006120000** aplicadas a Supabase. La segunda agrega metadatos de cuotas y conserva descripciones/importes existentes.
-- 43 pruebas automatizadas. Integración PostgreSQL con fixtures descartadas por rollback; ver evidencia de la versión al final de la documentación maestra.
+- 44 pruebas automatizadas. Integración PostgreSQL con fixtures descartadas por rollback; ver evidencia de la versión al final de la documentación maestra.
 - 10 comprobaciones HTTP en producción aprobadas: autenticación, alta, replay, conflicto, consulta y borrado. Cuenta QA y registros eliminados.
 - Navegador: login, siete módulos y CSP; cinco secciones a 1440, 1024, 768 y 390 px; cinco formularios móviles; monedas y cálculo por porcentaje con API simulada.
 - Build correcto; JavaScript principal **185 kB**, antes 585 kB. Vendors y módulos se descargan por separado.
@@ -156,3 +156,5 @@ Las pruebas no equivalen a un pentest, una certificación bancaria ni una restau
 Consultar [Análisis UX/UI](analisis_ux_ui_fluxo.md) para el inventario de controles, la propuesta de simplificación y criterios para preservar funcionalidades. El rediseño responsive está implementado, con ajustes del 6 de octubre a las preferencias de uso. La corrección del reinicio de totales de tarjetas ya se aplicó en producción.
 
 Corrección 6.3.1: getAhorros evita una relación opcional inexistente en PostgREST; resuelve nombres con subcuentas de la cuenta autenticada. Consulta real verificada con HTTP 200, sin cambios de datos ni permisos.
+
+Las compras con tarjeta cuentan como consumo aunque estén categorizadas como Ahorro o Inversión. Un depósito o una inversión real se reconoce por el vínculo con su operación de origen; el pago del resumen conserva su tratamiento separado para no duplicar gastos.

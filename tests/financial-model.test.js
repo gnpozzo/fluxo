@@ -121,3 +121,13 @@ test('extra income and virtual purchases never create movements or card consumpt
   assert.deepEqual(db.tables.movimientos,ledger);assert.deepEqual(db.tables.consumos_tc,cards);
   await assert.rejects(run(savePlan,{...base,plan:{scenarios:[{amount:100,installments:1.5}]}},db),e=>e.status===400);
 });
+
+test('credit purchases remain consumption despite a savings category; real deposits retain their source',()=>{
+  const card=expense(21666.66,{id_categoria:'CAT_AHORRO',id_consumo_tarjeta_origen:'purchase',medio_pago:'Tarjeta de Crédito'});
+  const result=summarize([{tipo_mov:'INGRESO',importe:100000},card]);
+  assert.equal(result.egresos,21666.66);assert.equal(result.reservas,0);assert.equal(savingAvailability(result).disponible,78333.34);
+  assert.equal(summarize([expense(50,{id_categoria:'CAT_INVERSION',medio_pago:'Tarjeta de Crédito'})]).egresos,50);
+  assert.equal(summarize([{...card,id_transfer_ahorro:'actual-deposit'}]).reservas,21666.66);
+  assert.equal(summarize([{...card,id_transfer_inversion:'actual-investment'}]).reservas,21666.66);
+  assert.equal(summarize([{...card,id_categoria:'CAT_PAGO_TC'}]).egresos,0);
+});
