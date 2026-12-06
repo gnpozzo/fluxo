@@ -125,6 +125,7 @@ try {
    const overflow=await page.evaluate(()=>{const content=document.querySelector('.main-content');return document.documentElement.scrollWidth>innerWidth+2 || content.scrollWidth>content.clientWidth+2;});
    assert.equal(overflow,false,'page overflow in '+name+' at '+width);
    const view={Resumen:'dashboard',Tarjetas:'tarjetas','Gastos compartidos':'cc',Ahorro:'ahorro',Inversiones:'inversiones'}[name];
+   await page.waitForNetworkIdle();
    const help='#vista-'+view+' .finset-kpi-title .context-help-trigger';
    await page.waitForSelector(help);
    await click(help);await page.waitForFunction(()=>!document.getElementById('fluxo-context-help').hidden);
@@ -433,6 +434,7 @@ try {
  await page.$eval('#modal-financial-plan input[name=income]',el=>el.value='1000');
  await page.$eval('#modal-financial-plan input[name=reserve]',el=>el.value='100');
  await page.select('#modal-financial-plan select[name=repeat]','12');
+ await click('#modal-financial-plan .planning-advanced summary');
  await click('#modal-financial-plan .planning-add-budget');
  await page.$eval('#modal-financial-plan [data-budget-row] input',el=>el.value='400');
  await click('#modal-financial-plan .planning-add-scenario');

@@ -14,7 +14,7 @@ Versión **6.11.0**, simulador virtual separado de las cuentas reales, del 5 de 
 - 43 pruebas automatizadas. Integración PostgreSQL con fixtures descartadas por rollback; ver evidencia de la versión al final de la documentación maestra.
 - 10 comprobaciones HTTP en producción aprobadas: autenticación, alta, replay, conflicto, consulta y borrado. Cuenta QA y registros eliminados.
 - Navegador: login, siete módulos y CSP; cinco secciones a 1440, 1024, 768 y 390 px; cinco formularios móviles; monedas y cálculo por porcentaje con API simulada.
-- Build correcto; JavaScript principal **171 kB**, antes 585 kB. Vendors y módulos se descargan por separado.
+- Build correcto; JavaScript principal **185 kB**, antes 585 kB. Vendors y módulos se descargan por separado.
 - `npm audit`: **0 vulnerabilidades reportadas**. CI configurado para sintaxis, pruebas, build y audit; los checks locales y el build Vercel de la versión anterior aprobaron; verificar los runs del commit actual al publicar.
 
 La conexión restringida, CRON_SECRET y SUPABASE_URL están configurados como secretos en Vercel para producción y previews. GitHub está integrado: main publica en https://fluxo-delta.vercel.app. Verificar READY y el commit desplegado después de cada push. El bot tiene configurado el vínculo numérico del usuario; recepción y conversación básica confirmadas por las capturas aportadas.
@@ -35,7 +35,7 @@ En PC se abren al pasar el mouse, enfocar con teclado o hacer clic; en celular/t
 
 ## Cómo usar el simulador
 
-Elegí Simulador, cuenta, moneda y mes. «Editar escenario del mes» permite agregar ingresos extraordinarios, presupuestos, ahorro virtual y gastos de pago único o compras en cuotas sin interés. El importe de una compra es el total; se distribuye desde ese mes y la última cuota conserva los centavos del redondeo. «Con este escenario» compara el resultado simulado con la base registrada. No es el saldo de tu banco.
+Elegí Simulador, cuenta, moneda y mes. «Editar escenario del mes» permite agregar ingresos extraordinarios, presupuestos, ahorro virtual y gastos de pago único o compras en cuotas sin interés. Presupuestos, ingreso base y ahorro virtual están agrupados en «Opciones adicionales». El importe de una compra es el total; se distribuye desde ese mes y la última cuota conserva los centavos del redondeo. «Con este escenario» compara el resultado simulado con la base registrada. No es el saldo de tu banco.
 
 Las previsiones se guardan en `preferencias.virtual_financial_plans`. Nunca se insertan en `movimientos` ni `consumos_tc`. Podés guardarlas, editarlas o quitarlas. «Quitar escenario de este mes» vacía sus importes virtuales al guardar; las cuotas de compras originadas en otros meses se eliminan editando su origen. Si después cargás un gasto o ingreso real, quitá su previsión para evitar contarlo dos veces en el simulador.
 
