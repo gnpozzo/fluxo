@@ -5,7 +5,7 @@ import {helpTopics,normalizeHelpLabel,resolveHelp} from '../src/core/HelpCatalog
 test('help formulas are specific to each module and do not invent a generic explanation',()=>{
   assert.notEqual(resolveHelp('tarjetas','Flujo de Fondos').text,resolveHelp('dashboard','Flujo de Fondos').text);
   assert.match(resolveHelp('dashboard','Te queda según lo cargado').text,/aporte pendiente/);
-  assert.match(resolveHelp('','Te quedaría este mes').text,/presupuesto/);
+  assert.match(resolveHelp('','Con este escenario').text,/presupuesto/);
   assert.match(resolveHelp('inversiones','Ganancia (P&L)').text,/dividida por su costo/);
   assert.match(resolveHelp('ahorro','Ahorro en Dólares').text,/depósitos menos los retiros/);
   assert.match(resolveHelp('','¿Ya está cargado?').text,/sin crear otro gasto/);

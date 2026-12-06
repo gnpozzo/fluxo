@@ -18,6 +18,7 @@ class AppInit {
   /** Mapa de tabs: vistaId → módulo en App.Modules */
   #tabMap = {
     'vista-dashboard'   : 'dashboard',
+    'vista-planificacion': 'planificacion',
     'vista-movimientos' : 'movimientos',
     'vista-tarjetas'    : 'tarjetas',
     'vista-cc'          : 'cc',
@@ -385,7 +386,7 @@ class AppInit {
     }
 
     this.#tabActivo = vistaId;
-    const titles={'vista-dashboard':'Resumen','vista-movimientos':'Movimientos','vista-tarjetas':'Tarjetas','vista-cc':'Gastos compartidos','vista-ahorro':'Ahorro','vista-inversiones':'Inversiones'};
+    const titles={'vista-planificacion':'Simulador','vista-dashboard':'Resumen','vista-movimientos':'Movimientos','vista-tarjetas':'Tarjetas','vista-cc':'Gastos compartidos','vista-ahorro':'Ahorro','vista-inversiones':'Inversiones'};
     const title=document.getElementById('page-title');
     if(title) title.textContent=titles[vistaId] || 'Configuración';
 

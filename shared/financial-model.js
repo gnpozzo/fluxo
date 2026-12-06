@@ -109,12 +109,13 @@ export function planMonth(rows, plan = {}, currency = 'ARS', today = todayArgent
     return { ...budget, used: money(used), remaining: money(Math.max(0, Number(budget.amount) - used)), deviation: money(Math.max(0, used - Number(budget.amount))) };
   });
   const budgetRemaining = money(budgets.reduce((n, b) => n + b.remaining, 0));
-  const income = Math.max(actual.ingresos, Number(plan.income || 0));
+  const extraIncome = money((plan.incomes||[]).reduce((n,item)=>n+Number(item.amount||0),0));
+  const income = Math.max(actual.ingresos, Number(plan.income || 0)) + extraIncome;
   const availability = savingAvailability(actual, plan.reserve);
   const reserve = availability.reservaPrevista;
   const scenarios = money((plan.scenarios || []).reduce((n, s) => n + Number(s.amount || 0), 0));
   return { ...actual, ...availability, comprometido: money(actual.egresos - estimated), estimado: money(estimated),
-    presupuestado: budgetRemaining, budgets, ingresosPrevistos: money(income), reservaPrevista: money(reserve),
+    presupuestado: budgetRemaining, budgets, ingresosVirtuales: extraIncome, baseRegistrada: money(savingAvailability(actual,plan.actualReserve).disponible), ingresosPrevistos: money(income), reservaPrevista: money(reserve),
     escenarios: scenarios, resultadoPrevisto: money(income - actual.egresos - budgetRemaining),
     margenPlanificado: money(income - actual.egresos - budgetRemaining - reserve),
     margenEscenario: money(income - actual.egresos - budgetRemaining - reserve - scenarios),

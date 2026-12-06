@@ -5,6 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
+import { virtualExpenses } from '../api_lib/financial-plans.js';
 import { planMonth, rollingMonths } from '../shared/financial-model.js';
 
 const user={id:'11111111-1111-4111-8111-111111111111',email:'qa@example.test',aud:'authenticated',role:'authenticated',user_metadata:{full_name:'QA'}};
@@ -26,17 +27,18 @@ const fixtures={
 };
 const csp=JSON.parse(fs.readFileSync('vercel.json')).headers[0].headers.find(h=>h.key==='Content-Security-Policy').value;
 const paymentRequests=[];
-const plans={};const planRequests=[];const brokerRequests=[];const confirmationRequests=[];
+const plans={},actualPlans={};const planRequests=[];const brokerRequests=[];const confirmationRequests=[];
 const server=http.createServer((req,res)=>{
  res.setHeader('Content-Security-Policy',csp);
  if(['/api/getFinancialPlan','/api/admin_saveFinancialPlan','/api/admin_confirmPlannedExpense'].includes(req.url)) {
   let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
    const body=JSON.parse(raw),currency=body.moneda||'ARS';
    res.setHeader('Content-Type','application/json');
-   if(req.url==='/api/admin_confirmPlannedExpense') {confirmationRequests.push(body);const key=`${body.cuenta}:${currency}:${body.mes}`;const item=plans[key].scenarios.find(s=>s.id===body.scenarioId);plans[key]={...plans[key],scenarios:plans[key].scenarios.filter(s=>s.id!==body.scenarioId),confirmedExpenses:{[body.scenarioId]:{idMovimiento:'QA-CONFIRMED',description:item.description}}};res.end(JSON.stringify({success:true,idMovimiento:'QA-CONFIRMED'}));return;}
-   if(req.url==='/api/admin_saveFinancialPlan') {planRequests.push(body);for(const month of rollingMonths(body.mes,body.repeat||1)){const key=`${body.cuenta}:${currency}:${month}`;plans[key]=body.reserveOnly?{...plans[key],reserve:body.plan.reserve}:{...body.plan,scenarios:month===body.mes?(body.plan.scenarios||[]).map((s,i)=>({...s,id:s.id||`item-${month}-${i}`})):[]};}res.end(JSON.stringify({success:true}));return;}
-   const accounts=[account,emptyAccount].filter(a=>body.cuenta==='ALL'||a.id_cuenta_principal===body.cuenta).map(a=>({...a,months:rollingMonths(body.mes).map(mes=>{const plan=plans[`${a.id_cuenta_principal}:${currency}:${mes}`]||{};return {mes,plan,...planMonth([],plan,currency)};})}));
-   const months=rollingMonths(body.mes).map((mes,index)=>{const total={mes};for(const key of ['resultadoPrevisto','egresosPendientes','comprometido','estimado','presupuestado','reservaPrevista','escenarios','margenPlanificado','margenEscenario'])total[key]=accounts.reduce((n,a)=>n+a.months[index][key],0);return total;});
+   if(req.url==='/api/admin_confirmPlannedExpense') {confirmationRequests.push(body);res.statusCode=410;res.end(JSON.stringify({success:false}));return;}
+   if(req.url==='/api/admin_saveFinancialPlan') {planRequests.push(body);const store=body.reserveOnly?actualPlans:plans;for(const month of rollingMonths(body.mes,body.repeat||1)){const key=`${body.cuenta}:${currency}:${month}`;store[key]=body.reserveOnly?{...store[key],reserve:body.plan.reserve}:{...body.plan,scenarios:month===body.mes?(body.plan.scenarios||[]).map((s,i)=>({...s,id:s.id||`item-${month}-${i}`})):(store[key]?.scenarios||[]),incomes:month===body.mes?body.plan.incomes||[]:(store[key]?.incomes||[])};}res.end(JSON.stringify({success:true}));return;}
+   const store=body.actualSavings?actualPlans:plans;
+   const accounts=[account,emptyAccount].filter(a=>body.cuenta==='ALL'||a.id_cuenta_principal===body.cuenta).map(a=>({...a,months:rollingMonths(body.mes).map(mes=>{const plan=store[`${a.id_cuenta_principal}:${currency}:${mes}`]||{};const expenses=virtualExpenses(store,a.id_cuenta_principal,currency,mes);return {mes,plan,virtualExpenses:expenses,...planMonth([],{...plan,scenarios:expenses},currency)};})}));
+   const months=rollingMonths(body.mes).map((mes,index)=>{const total={mes};for(const key of ['ingresosVirtuales','baseRegistrada','resultadoPrevisto','egresosPendientes','comprometido','estimado','presupuestado','reservaPrevista','escenarios','margenPlanificado','margenEscenario'])total[key]=accounts.reduce((n,a)=>n+a.months[index][key],0);return total;});
    res.end(JSON.stringify({success:true,cuenta:body.cuenta,mes:body.mes,moneda:currency,accounts,months,cobertura:'Plan de prueba. No es saldo bancario.'}));
   });return;
  }
@@ -65,7 +67,7 @@ const executable=process.env.BROWSER_PATH||['C:/Program Files/Google/Chrome/Appl
 let browser;
 try {
  browser=await puppeteer.launch({executablePath:executable,headless:true});
- const page=await browser.newPage();const click=selector=>page.locator(selector).click();await page.setViewport({width:1440,height:960});
+ const page=await browser.newPage();const click=(selector,options)=>page.locator(selector).click(options);await page.setViewport({width:1440,height:960});
  const errors=[],loaded=[];
  page.on('pageerror',error=>errors.push(error.message));
  page.on('console',message=>{if(message.type()==='error' && !message.text().includes('Failed to load resource'))errors.push(message.text());});
@@ -424,7 +426,7 @@ try {
 
  // Plan through its real modal: repeat budgets across years, keep scenarios separate.
  await page.setViewport({width:1440,height:960});await openNavigation(1440);
- await click('#nav-btn-dashboard');await page.waitForNetworkIdle();
+ await click('#tab-btn-planificacion');await page.waitForNetworkIdle();
  await page.waitForSelector('.planning-metrics');
  await page.evaluate(()=>{window._appCategorias=[{id_categoria:'FOOD',nombre:'Alimentos',tipo_mov:'EGRESO'}];});
  await click('.planning-edit');await page.waitForSelector('#modal-financial-plan.modal-open');
@@ -466,26 +468,29 @@ try {
 
  // Confirm a forecast from the mobile modal, reviewing actual amount and date.
  await page.waitForFunction(()=>!document.querySelector('#modal-financial-plan.modal-open'));
- await page.$eval('.planning-pending',el=>el.scrollIntoView({block:'start'}));
- await click('[data-confirm-item]:not(:disabled)');await page.waitForSelector('#modal-confirm-planned-expense.modal-open');
- assert.equal(await page.$eval('#planned-description',el=>el.value),'Compra simulada');
- await page.$eval('#planned-amount',el=>el.value='60');await page.select('#planned-category','FOOD');
- await page.screenshot({path:'.audit.local/planned-confirm-mobile.png'});
- await click('#modal-confirm-planned-expense .modal-confirm');
- await page.waitForFunction(()=>!document.querySelector('#modal-confirm-planned-expense.modal-open'));
- assert.equal(confirmationRequests.at(-1).importe,60);assert.equal(confirmationRequests.at(-1).medioPago,'Transferencia');
- await page.waitForFunction(()=>!document.querySelector('[data-confirm-item]'));
+ assert.equal(await page.$$eval('[data-confirm-item]',els=>els.length),0,'simulator has no promotion into ledger');
+ assert.equal(confirmationRequests.length,0);
+ await click('.planning-edit');await page.waitForSelector('#modal-financial-plan.modal-open');
+ await page.$eval('#modal-financial-plan [data-installments]',el=>el.value='3');
+ await click('#modal-financial-plan .planning-add-income');
+ await page.type('#modal-financial-plan [data-income-row] input[type=text]','Ingreso adicional virtual');
+ await page.$eval('#modal-financial-plan [data-income-row] input[type=number]',el=>el.value='200');
+ await click('#modal-financial-plan .modal-confirm');
+ await page.waitForFunction(()=>!document.querySelector('#modal-financial-plan.modal-open'));
+ await page.waitForFunction(()=>document.querySelector('.planning-metrics')?.textContent.includes('683,34'));
+ assert.equal(planRequests.at(-1).plan.scenarios[0].installments,3);assert.equal(planRequests.at(-1).plan.incomes[0].amount,200);
+ assert.equal(await page.$$eval('.planning-pending-row',els=>els.length),4,'one virtual income and three installments');
 
  // A planned savings amount is edited from Ahorro independently of other budget fields.
  await page.setViewport({width:1440,height:960});await openNavigation(1440);
  await click('#tab-btn-ahorro');await page.waitForSelector('#aho-planificar-ahorro');
  await click('#aho-planificar-ahorro');await page.waitForSelector('#modal-aho-plan.modal-open');
- assert.equal(await page.$eval('#aho-plan-reserve',el=>el.value),'100');
+ assert.equal(await page.$eval('#aho-plan-reserve',el=>el.value),'0');
  await page.$eval('#aho-plan-reserve',el=>el.value='250');
  await click('#modal-aho-plan .modal-confirm');
  await page.waitForFunction(()=>!document.querySelector('#modal-aho-plan.modal-open'));
  assert.equal(planRequests.at(-1).reserveOnly,true);assert.equal(planRequests.at(-1).plan.reserve,250);
- assert.equal(plans[`${planRequests.at(-1).cuenta}:ARS:${planRequests.at(-1).mes}`].budgets[0].amount,400);
+ assert.equal(plans[`${planRequests.at(-1).cuenta}:ARS:${planRequests.at(-1).mes}`].budgets[0].amount,400);assert.equal(plans[`${planRequests.at(-1).cuenta}:ARS:${planRequests.at(-1).mes}`].reserve,100);
  await openNavigation(1440);await click('#tab-btn-inversiones');
  await page.waitForSelector('#inv-registrar-transferencia',{visible:false});
  await click('details:has(#inv-registrar-transferencia) summary');
@@ -573,5 +578,5 @@ try {
  assert.equal(darkLogos.length,1);assert.ok(darkLogos[0].includes('logo-dark'));
  await click('#sidebar-close');
  assert.deepEqual(errors,[]);
- console.log('PASS: login, seven modules, five responsive views, shared analytics layout and typography, aligned totals and bounded ledger scrolling; account module gating, card carousel, crossed chart filters, grouped Resumen, badges, row details and payment toggles, five mobile forms, currency percentages, theme and CSP (mocked API).');
+ console.log('PASS: login, simulator with virtual income and installments, independent savings targets, seven modules, five responsive views, shared analytics layout and typography, aligned totals and bounded ledger scrolling; account module gating, card carousel, crossed chart filters, grouped Resumen, badges, row details and payment toggles, five mobile forms, currency percentages, theme and CSP (mocked API).');
 }catch(error){console.log({confirmationRequests});if(browser){const pages=await browser.pages();console.log(await pages.at(-1).evaluate(()=>({toasts:[...document.querySelectorAll('.toast')].map(e=>e.textContent),inputs:[...document.querySelectorAll('#modal-confirm-planned-expense input, #modal-confirm-planned-expense select')].map(e=>({name:e.name,value:e.value,valid:e.checkValidity(),validation:e.validationMessage}))})));console.log(await pages.at(-1).evaluate(()=>[...document.querySelectorAll('.vista-container.active *')].filter(el=>el.scrollWidth>el.clientWidth+3&&el.getBoundingClientRect().width>0).map(el=>({tag:el.tagName,id:el.id,classes:el.className,width:el.clientWidth,scroll:el.scrollWidth})).slice(0,20)));await pages.at(-1).screenshot({path:'.audit.local/ux-failure.png'});}throw error;}finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

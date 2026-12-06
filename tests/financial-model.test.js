@@ -5,7 +5,7 @@ import projection from '../api_controllers/getProyeccionTC.js';
 import planner from '../api_controllers/getFinancialPlan.js';
 import savePlan from '../api_controllers/admin_saveFinancialPlan.js';
 import confirmExpense from '../api_controllers/admin_confirmPlannedExpense.js';
-import { scenarioItems } from '../api_lib/financial-plans.js';
+import { scenarioItems, virtualExpenses } from '../api_lib/financial-plans.js';
 
 const expense=(amount,extra={})=>({tipo_mov:'EGRESO',importe:amount,fecha:'2026-12-09',moneda:'ARS',id_categoria:'FOOD',...extra});
 test('consumption excludes card payment, internal compensation, savings and invested principal',()=>{
@@ -53,7 +53,7 @@ test('planner excludes foreign accounts even in consolidated mode and preserves 
   const db=database();
   await run(savePlan,{cuenta:'mine',mes:'2026-12',moneda:'ARS',repeat:3,plan:{income:500,budgets:[{category:'FOOD',amount:200}],scenarios:[{amount:50,description:'Prueba'}]}},db);
   const prefs=db.tables.perfiles_usuario[0].preferencias;
-  assert.equal(prefs.unrelated,true);assert.equal(prefs.financial_plans['mine:ARS:2027-01'].scenarios.length,0);
+  assert.equal(prefs.unrelated,true);assert.equal(prefs.virtual_financial_plans['mine:ARS:2027-01'].scenarios.length,0);
   const result=await run(planner,{cuenta:'ALL',mes:'2026-12',moneda:'ARS'},db);
   assert.equal(result.body.months[0].egresos,100);assert.equal(result.body.months[0].margenPlanificado,300);assert.equal(result.body.months[0].margenEscenario,250);
   assert.equal((await run(planner,{cuenta:'foreign',mes:'2026-12'})).code,403);
@@ -90,47 +90,34 @@ test('routing through savings or broker does not double count and sale proceeds 
   assert.equal(planMonth([income,dollar],{},'ARS').margenPlanificado,2000);
   assert.equal(planMonth([income,dollar],{},'USD').margenPlanificado,-800);
 });
-test('updating only the savings goal preserves other plan fields',async()=>{
-  const db=database(), base={cuenta:'mine',mes:'2026-12'};
-  const plan={income:500,reserve:20,budgets:[{category:'FOOD',amount:200}],scenarios:[{amount:50,description:'Prueba'}]};
-  await run(savePlan,{...base,plan},db);
-  const original=structuredClone(db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-12']);
+test('virtual scenarios and actual savings targets have independent stores',async()=>{
+  const db=database(),base={cuenta:'mine',mes:'2026-12'};
+  await run(savePlan,{...base,plan:{income:500,reserve:20,scenarios:[{amount:50,description:'Prueba'}]}},db);
+  const virtual=structuredClone(db.tables.perfiles_usuario[0].preferencias.virtual_financial_plans);
   await run(savePlan,{...base,reserveOnly:true,plan:{reserve:80}},db);
-  assert.deepEqual(db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-12'],{...original,reserve:80});
+  assert.deepEqual(db.tables.perfiles_usuario[0].preferencias.virtual_financial_plans,virtual);
+  assert.equal(db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-12'].reserve,80);
+  assert.equal((await run(planner,{...base,actualSavings:true},db)).body.accounts[0].months[0].plan.reserve,80);
   await assert.rejects(run(savePlan,{...base,reserveOnly:true,repeat:3,plan:{reserve:30}},db),e=>e.status===400);
 });
-
-
-test('a forecast becomes one actual expense, remains unpaid and cannot be recreated by stale plan saves',async()=>{
-  const db=database(),base={cuenta:'mine',mes:'2026-01',moneda:'ARS'};
-  const initial={income:500,reserve:20,budgets:[],scenarios:[{description:'Ajuste matrícula Adoratrices',amount:100}]};
-  await run(savePlan,{...base,plan:initial},db);
-  const old=structuredClone(db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-01']);
-  const id=old.scenarios[0].id;
-  const body={...base,scenarioId:id,fecha:'2026-01-05',importe:120,descripcion:'Ajuste matrícula Adoratrices',idCategoria:'FOOD',medioPago:'Transferencia'};
-  const count=db.tables.movimientos.length;
-  const first=await run(confirmExpense,body,db);
-  assert.equal(first.code,200);assert.equal(db.tables.movimientos.length,count+1);
-  const actual=db.tables.movimientos.at(-1);assert.equal(actual.importe,120);assert.equal(actual.pagado,undefined);
-  const saved=db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-01'];
-  assert.equal(saved.scenarios.length,0);assert.equal(saved.confirmedExpenses[id].idMovimiento,actual.id_movimiento);
-  assert.equal(planMonth([actual],saved).margenEscenario,360);
-  const replay=await run(confirmExpense,body,db);assert.equal(replay.body.alreadyConfirmed,true);assert.equal(db.tables.movimientos.length,count+1);
-  await run(savePlan,{...base,plan:old},db);
-  assert.equal(db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-01'].scenarios.length,0);
+test('virtual installments cross years, retain cents, and disappear when source is removed',()=>{
+  const plans={'mine:ARS:2026-12':{scenarios:[{description:'Compra',amount:100,installments:3}]}};
+  assert.deepEqual(['2026-12','2027-01','2027-02'].map(m=>virtualExpenses(plans,'mine','ARS',m)[0].amount),[33.33,33.33,33.34]);
+  assert.equal(virtualExpenses(plans,'mine','USD','2027-01').length,0);
+  assert.equal(virtualExpenses(plans,'foreign','ARS','2027-01').length,0);
+  assert.equal(virtualExpenses(plans,'mine','ARS','2027-03').length,0);
+  delete plans['mine:ARS:2026-12'];assert.equal(virtualExpenses(plans,'mine','ARS','2027-01').length,0);
 });
-test('existing actual expenses can cover a forecast without a second movement; foreign or future entries are rejected',async()=>{
-  const db=database(),base={cuenta:'mine',mes:'2026-12',moneda:'ARS'};
-  const legacy={scenarios:[{description:'Matrícula',amount:100},{description:'Otro ajuste',amount:50}]};
-  db.tables.perfiles_usuario[0].preferencias.financial_plans={'mine:ARS:2026-12':legacy};
-  const id=scenarioItems(legacy)[0].id;
-  db.tables.movimientos.push({...expense(105,{fecha:'2026-12-01'}),id_movimiento:'actual',user_id:'user',id_cuenta_principal:'mine'});
-  const count=db.tables.movimientos.length;
-  const linked=await run(confirmExpense,{...base,scenarioId:id,existingMovementId:'actual'},db);
-  assert.equal(linked.body.idMovimiento,'actual');assert.equal(db.tables.movimientos.length,count);
-  const stored=db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-12'];
-  assert.equal(stored.scenarios[0].id,scenarioItems(legacy)[1].id,'remaining legacy IDs stay stable');
-  await assert.rejects(run(confirmExpense,{...base,scenarioId:stored.scenarios[0].id,existingMovementId:'not-owned'},db),e=>e.status===403);
-  await assert.rejects(run(confirmExpense,{...base,mes:'2099-01',scenarioId:'future'},db),e=>e.status===400);
-  await assert.rejects(run(confirmExpense,{...base,cuenta:'foreign',scenarioId:id},db),e=>e.status===403);
+test('extra income and virtual purchases never create movements or card consumptions; promotion is retired',async()=>{
+  const db=database(),base={cuenta:'mine',mes:'2026-12'};
+  const ledger=structuredClone(db.tables.movimientos),cards=structuredClone(db.tables.consumos_tc);
+  await run(savePlan,{...base,plan:{scenarios:[{description:'Compra',amount:100,installments:3}],incomes:[{description:'Aguinaldo',amount:2100},{description:'Plus',amount:600}]}},db);
+  let read=await run(planner,base,db);
+  assert.equal(read.body.months[0].ingresosVirtuales,2700);assert.equal(read.body.months[0].ingresos,0);
+  assert.equal(read.body.months[1].escenarios,33.33);assert.equal(read.body.months[1].ingresosVirtuales,0);
+  assert.equal((await run(confirmExpense,{...base,scenarioId:'any'},db)).code,410);
+  await run(savePlan,{...base,plan:{}},db);read=await run(planner,base,db);
+  assert.equal(read.body.months[1].escenarios,0);
+  assert.deepEqual(db.tables.movimientos,ledger);assert.deepEqual(db.tables.consumos_tc,cards);
+  await assert.rejects(run(savePlan,{...base,plan:{scenarios:[{amount:100,installments:1.5}]}},db),e=>e.status===400);
 });

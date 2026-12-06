@@ -40,6 +40,7 @@ window.App.KpiCard = KpiCard;
 
 // Modules are loaded when opened; login and core do not download every screen.
 import { lazyModule } from './core/LazyModule.js';
+window.App.Modules.planificacion=lazyModule('planificacion',()=>import('./modules/PlanificacionModule.js'),'PlanificacionModule');
 window.App.Modules.dashboard=lazyModule('dashboard',()=>import('./modules/DashboardModule.js'),'DashboardModule');
 window.App.Modules.movimientos=lazyModule('movimientos',()=>import('./modules/MovimientosModule.js'),'MovimientosModule');
 window.App.Modules.tarjetas=lazyModule('tarjetas',()=>import('./modules/TarjetasModule.js'),'TarjetasModule');

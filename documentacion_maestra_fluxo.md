@@ -1,6 +1,6 @@
 # Documentación maestra de Fluxo
 
-Actualizada el **5 de diciembre de 2026**, Argentina. Versión **6.10.0**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
+Actualizada el **5 de diciembre de 2026**, Argentina. Versión **6.11.0**. Base de auditoría: `62007ea`. Esta edición registra las correcciones implementadas y conserva al final el diagnóstico original para trazabilidad.
 
 ## Estado y alcance actuales
 
@@ -646,3 +646,15 @@ El contenido se inserta como texto, sin interpretar HTML del usuario. Un único 
 Se corrigió además el consolidado de Ahorro cuando el backend indica `null`: muestra «Ver ARS y USD», en lugar de presentar cero como si fuera un valor convertido. Los saldos en moneda nativa siguen visibles por separado.
 
 Validación: 43 pruebas Node y sintaxis de 121 archivos; build de producción correcto; navegador con API simulada, cinco secciones en PC/tablet/celular, ayudas dentro de viewport, asociación accesible, teclado dentro de modal, cierre con Escape y apertura/cierre con toque en móvil real emulado. Se revisó una captura del popup en celular. No requiere migración ni cambia movimientos del usuario.
+
+## Simulador virtual independiente — 6.11.0, 5 de diciembre de 2026
+
+Esta versión reemplaza la planificación embebida y la confirmación de previsiones descritas en 6.7–6.10. Simulador es una herramienta adicional, disponible en todas las cuentas, sin depender de módulos opcionales habilitados. Los datos virtuales viven en `preferencias.virtual_financial_plans`; `financial_plans` conserva los objetivos reales de Ahorro.
+
+- Comparación entre registros existentes y escenario, por cuenta/moneda/mes y consolidado de cuentas propias. La base registrada considera el objetivo real de ahorro; la reserva del escenario se edita sin cambiarlo.
+- Ingresos adicionales virtuales con nombre y gastos hipotéticos de pago único o 1–120 cuotas sin interés. El total se distribuye en centavos, con ajuste en la última cuota. Las cuotas se calculan al consultar, sin insertar operaciones. El mes de origen permite editar o quitar la compra entera, incluso consultando un período posterior.
+- Repetir ingreso base, reserva y presupuestos conserva las previsiones específicas de los meses siguientes. Los gastos registrados consumen presupuestos; las compras virtuales se suman como hipótesis adicionales. No hay conciliación automática de una hipótesis con un gasto real: al registrarlo, debe quitarse la previsión equivalente si sigue guardada.
+- Guardar, editar, quitar previsiones o vaciar un escenario no modifica movimientos, consumos de tarjeta ni depósitos. `admin_confirmPlannedExpense` queda retirado con HTTP 410, incluyendo para clientes antiguos. Las escrituras del simulador mantienen autenticación, transacción e idempotencia.
+- Gastos compartidos admite participación propia 0% cuando se adelanta el 100% para otra persona. El saldo es un importe a cobrar, no un ingreso salarial ni evidencia de un reintegro recibido.
+
+Verificación: pruebas unitarias de separación entre escenarios, objetivos y registros; distribución de cuotas entre años y monedas; eliminación en origen; retiro de promoción. Integración PostgreSQL con rollback; navegador con API simulada y resoluciones de PC, tablet y celular. Los datos financieros privados de conciliación y sus respaldos no se publican en el repositorio.

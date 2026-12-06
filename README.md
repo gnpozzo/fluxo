@@ -4,7 +4,7 @@ Fluxo organiza movimientos, tarjetas, gastos compartidos, ahorro e inversiones e
 
 ## Estado de esta versión
 
-Versión **6.10.0**, ayudas contextuales con fórmulas y explicaciones en toda la interfaz, del 5 de diciembre de 2026.
+Versión **6.11.0**, simulador virtual separado de las cuentas reales, del 5 de diciembre de 2026.
 
 - Corregidos aislamiento por usuario, referencias cruzadas y permisos/RPC de Supabase.
 - Escrituras web transaccionales, rollback e idempotencia; cuotas y pagos separados por moneda.
@@ -21,7 +21,7 @@ La conexión restringida, CRON_SECRET y SUPABASE_URL están configurados como se
 
 ## Planificación personal y familiar
 
-- En Resumen, Planificar mes guarda ingresos previstos, dinero reservado y presupuestos por categoría; los gastos registrados consumen ese presupuesto.
+- El menú Simulador está disponible en todas las cuentas principales. Permite probar ingresos y gastos futuros sin modificar movimientos, tarjetas ni objetivos reales de ahorro.
 - Simulaciones separadas del gasto real. Horizonte 3/6/12 meses, ámbito actual o consolidado de ámbitos propios, ARS/USD separados.
 - Resultado operativo sin duplicar pagos de tarjeta ni sumar transferencias como ingresos/consumo. La IA usa las mismas reglas.
 - Tarjetas proyecta vencimientos registrados; cuotas una sola vez y recurrentes futuros estimados, con filtros sobre el detalle completo. No inventa impuestos.
@@ -33,11 +33,15 @@ Los botones **!** explican qué muestra un indicador, cómo se calcula y qué in
 
 En PC se abren al pasar el mouse, enfocar con teclado o hacer clic; en celular/tablet, con un toque. Se cierran con otro toque, clic fuera o Escape. El primer Escape cierra la ayuda sin cerrar el formulario. No ejecutan la acción de la tarjeta que las contiene. Se usa un único componente y un catálogo compartido para evitar explicaciones y estilos diferentes entre módulos.
 
-## Gastos previstos y confirmación
+## Cómo usar el simulador
 
-En Resumen, «Te quedaría este mes» incluye el ahorro, los presupuestos y los gastos por confirmar. «Ver los próximos meses» muestra la misma cuenta para cada período. Las cuotas y repeticiones ya cargadas se incluyen automáticamente; no se inventan compras futuras.
+Elegí Simulador, cuenta, moneda y mes. «Editar escenario del mes» permite agregar ingresos extraordinarios, presupuestos, ahorro virtual y gastos de pago único o compras en cuotas sin interés. El importe de una compra es el total; se distribuye desde ese mes y la última cuota conserva los centavos del redondeo. «Con este escenario» compara el resultado simulado con la base registrada. No es el saldo de tu banco.
 
-En «Planificar mes → Agregar gasto previsto» se puede anotar un ajuste de matrícula o una compra que todavía no ocurrió. Al llegar el mes, «Confirmar gasto» permite registrar el importe real o elegir un movimiento existente (también uno originado en tarjeta) sin duplicarlo. La previsión se retira y su vínculo con el movimiento queda guardado. Confirmar no marca el pago: transferencia, débito o efectivo se saldan desde el movimiento; tarjeta se salda con el resumen. Crear y retirar la previsión se confirman en una única transacción con protección ante reintentos y formularios antiguos.
+Las previsiones se guardan en `preferencias.virtual_financial_plans`. Nunca se insertan en `movimientos` ni `consumos_tc`. Podés guardarlas, editarlas o quitarlas. «Quitar escenario de este mes» vacía sus importes virtuales al guardar; las cuotas de compras originadas en otros meses se eliminan editando su origen. Si después cargás un gasto o ingreso real, quitá su previsión para evitar contarlo dos veces en el simulador.
+
+Los objetivos reales de Ahorro conservan su almacenamiento independiente (`financial_plans`). El endpoint anterior de confirmación devuelve HTTP 410 para impedir que clientes antiguos conviertan escenarios en movimientos. Los registros reales se cargan desde sus módulos habituales.
+
+Un gasto pagado por vos y reintegrado íntegramente por otra persona se distribuye en Gastos compartidos con pagador «Yo» y participación propia 0%. El importe queda a cobrar a esa persona; no se registra como sueldo ni se presume que ya fue reintegrado.
 
 ## Ahorro mensual y fondos del bróker
 

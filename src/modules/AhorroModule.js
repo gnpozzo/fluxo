@@ -1067,7 +1067,7 @@ export class AhorroModule extends BaseModule {
   async #planificarAhorro() {
     const cuenta = App.Store.cuenta, mes = App.Store.mes, moneda = this.#vistaActual;
     try {
-      const result = await App.API.fetch('/api/getFinancialPlan', {body:{cuenta,mes,moneda}});
+      const result = await App.API.fetch('/api/getFinancialPlan', {body:{cuenta,mes,moneda,actualSavings:true}});
       const plan = result.accounts?.find(a=>a.id_cuenta_principal===cuenta)?.months.find(m=>m.mes===mes)?.plan;
       const modal = this.#planModal ||= new App.Modal('modal-aho-plan');
       modal.open({titulo:'Ahorro previsto · '+App.Utils.formatearMes(mes),confirmLabel:'Guardar objetivo',body:`

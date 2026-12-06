@@ -110,7 +110,7 @@ try {
   res=await run(deleteInversion,investment);assert.equal(res.code,200,JSON.stringify(res.body));assert.equal(await count('inversiones_movimientos'),0);assertions++;
   res=await run(savePlan,{cuenta:account,mes:'2026-12',moneda:'ARS',repeat:3,plan:{income:1000,reserve:100,scenarios:[{description:'Compra opcional',amount:50}]}});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
   const prefs=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias;
-  assert.equal(prefs.financial_plans[account+':ARS:2026-12'].scenarios[0].amount,50);assert.deepEqual(prefs.financial_plans[account+':ARS:2027-01'].scenarios,[]);assertions++;
+  assert.equal(prefs.virtual_financial_plans[account+':ARS:2026-12'].scenarios[0].amount,50);assert.deepEqual(prefs.virtual_financial_plans[account+':ARS:2027-01'].scenarios,[]);assertions++;
   res=await run(savePlan,{cuenta:second,mes:'2026-12',plan:{income:100}});assert.equal(res.code,403);assertions++;
   // Savings → broker → buy → sell must never deduct the same principal twice.
   const savingBase={idCuenta:account,idSubcuenta:sub,fecha:'2028-01-01',moneda:'ARS',importe:800,descripcion:'QA routed savings'};
@@ -132,7 +132,7 @@ try {
   assert.equal(planMonth([income,...cashRows],{reserve:800}).margenPlanificado,1300);assert.equal(cashRows.find(r=>r.id_transfer_ahorro===routedId).medio_pago,CASH_ROUTES.SAVINGS_BROKER);assertions++;
   res=await run(savePlan,{cuenta:account,mes:'2026-12',reserveOnly:true,plan:{reserve:300}});assert.equal(res.code,200,JSON.stringify(res.body));
   const updatedPrefs=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias;
-  assert.equal(updatedPrefs.financial_plans[account+':ARS:2026-12'].income,1000);assert.equal(updatedPrefs.financial_plans[account+':ARS:2026-12'].reserve,300);assertions++;
+  assert.equal(updatedPrefs.virtual_financial_plans[account+':ARS:2026-12'].income,1000);assert.equal(updatedPrefs.virtual_financial_plans[account+':ARS:2026-12'].reserve,100);assert.equal(updatedPrefs.financial_plans[account+':ARS:2026-12'].reserve,300);assertions++;
   res=await run(createAhorro,{...savingBase,idSubcuenta:usdSub,moneda:'USD',importe:50});assert.equal(res.code,200,JSON.stringify(res.body));
   const usdSaving=res.body.data.id_ahorro;
   let dollar=(await client.query('SELECT * FROM public.movimientos WHERE id_transfer_ahorro=$1',[usdSaving])).rows[0];assert.equal(dollar.moneda,'USD');assert.equal(Number(dollar.importe),50);assertions++;
@@ -143,21 +143,13 @@ try {
   assert.equal(dollar.moneda,'USD');assert.equal(dollar.importe,50);assertions++;
   res=await run(updateAhorro,{original:{id:usdSaving},data:{...savingBase,idSubcuenta:usdSub,moneda:'USD',importe:60}});assert.equal(res.code,200,JSON.stringify(res.body));
   dollar=(await client.query('SELECT * FROM public.movimientos WHERE id_transfer_ahorro=$1',[usdSaving])).rows[0];assert.equal(dollar.moneda,'USD');assert.equal(Number(dollar.importe),60);assertions++;
-  const confirmBase={cuenta:account,mes:'2026-01',moneda:'ARS'};
-  res=await run(savePlan,{...confirmBase,plan:{income:1000,reserve:100,scenarios:[{description:'QA Matrícula prevista',amount:100},{description:'QA Otro gasto previsto',amount:50}]}});assert.equal(res.code,200,JSON.stringify(res.body));
-  const planBefore=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias.financial_plans[account+':ARS:2026-01'];
-  const confirmCategory=(await client.query("SELECT id_categoria FROM public.categorias WHERE tipo_mov='EGRESO' AND (user_id IS NULL OR user_id=$1) AND id_categoria NOT IN ('CAT_PAGO_TC','CAT_AHORRO','CAT_INVERSION','CAT_REINTEGRO_TC') LIMIT 1",[user])).rows[0].id_categoria;
-  const toConfirm={...confirmBase,scenarioId:planBefore.scenarios[0].id,fecha:'2026-01-05',importe:120,descripcion:'QA Matrícula real',idCategoria:confirmCategory,medioPago:'Transferencia'};
-  res=await run(confirmPlannedExpense,toConfirm);assert.equal(res.code,200,JSON.stringify(res.body));const confirmedMovement=res.body.idMovimiento;assertions++;
-  res=await run(confirmPlannedExpense,toConfirm);assert.equal(res.body.alreadyConfirmed,true);
-  assert.equal(Number((await client.query('SELECT count(*) FROM public.movimientos WHERE id_movimiento=$1',[confirmedMovement])).rows[0].count),1);assertions++;
-  let confirmedPlan=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias.financial_plans[account+':ARS:2026-01'];
-  assert.equal(confirmedPlan.scenarios.length,1);assert.equal(confirmedPlan.confirmedExpenses[toConfirm.scenarioId].importe,120);assert.equal(confirmedPlan.income,1000);assertions++;
-  res=await run(confirmPlannedExpense,{...confirmBase,scenarioId:confirmedPlan.scenarios[0].id,existingMovementId:confirmedMovement});assert.equal(res.code,200,JSON.stringify(res.body));assert.equal(res.body.idMovimiento,confirmedMovement);assertions++;
-  res=await run(savePlan,{...confirmBase,plan:planBefore});assert.equal(res.code,200,JSON.stringify(res.body));
-  confirmedPlan=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias.financial_plans[account+':ARS:2026-01'];assert.equal(confirmedPlan.scenarios.length,0);assert.equal(Object.keys(confirmedPlan.confirmedExpenses).length,2);assertions++;
-  res=await run(confirmPlannedExpense,{...confirmBase,cuenta:second,scenarioId:'foreign'});assert.equal(res.code,403);assertions++;
-  res=await run(confirmPlannedExpense,{...confirmBase,mes:'2099-01',scenarioId:'future'});assert.equal(res.code,400);assertions++;
+  const virtualBase={cuenta:account,mes:'2026-01',moneda:'ARS'};
+  const beforeCount=(await client.query('SELECT count(*) FROM public.movimientos WHERE user_id=$1',[user])).rows[0].count;
+  res=await run(savePlan,{...virtualBase,plan:{incomes:[{description:'QA Aguinaldo',amount:2100}],scenarios:[{description:'QA Compra virtual',amount:100,installments:3}]}});assert.equal(res.code,200,JSON.stringify(res.body));assertions++;
+  const virtualPrefs=(await client.query('SELECT preferencias FROM public.perfiles_usuario WHERE id=$1',[user])).rows[0].preferencias;
+  assert.equal(virtualPrefs.virtual_financial_plans[account+':ARS:2026-01'].incomes[0].amount,2100);assertions++;
+  res=await run(confirmPlannedExpense,{...virtualBase,scenarioId:'any'});assert.equal(res.code,410);assertions++;
+  assert.equal((await client.query('SELECT count(*) FROM public.movimientos WHERE user_id=$1',[user])).rows[0].count,beforeCount);assertions++;
   console.log(`PASS: ${assertions} PostgreSQL integration assertions. Fixtures are rolled back.`);
 } finally {
   try{await client.query('ROLLBACK');}finally{await client.end();}
