@@ -142,3 +142,33 @@ test('informational monthly savings goals never reserve available money or creat
   await run(savePlan,{...base,reserveOnly:true,plan:{reserve:100}},db);
   assert.equal(db.tables.perfiles_usuario[0].preferencias.financial_plans['mine:ARS:2026-12'].reserveInformational,true,'cached clients preserve informative mode');
 });
+
+test('only opted-in pending advances reduce the ARS net of the matching account and month', async () => {
+  const db = database();
+  const advance = (id, extra = {}) => ({ id_cc_consumo:id, id_cuenta_principal:'mine', user_id:'user',
+    fecha:'2026-12-15', importe:450.25, porcentaje_imputado:0, pagador:'YO', ...extra });
+  db.tables.cc_consumos = [
+    advance('pending'), advance('not-enabled'),
+    advance('other-payer', { pagador:'OTRO', porcentaje_imputado:50 }),
+    advance('settled'), advance('january', { fecha:'2027-01-15' }),
+    advance('other-owner', { user_id:'other' }), advance('other-account', { id_cuenta_principal:'foreign' })
+  ];
+  Object.assign(db.tables.perfiles_usuario[0].preferencias, {
+    cc_cash_holds: {pending:true, settled:true, january:true, 'other-payer':true, 'other-owner':true, 'other-account':true},
+    cc_settlements: {settled:'2026-12-16'}
+  });
+  const params = {cuenta:'ALL', mes:'2026-12'};
+  const result = await run(planner,params,db);
+  assert.equal(result.code,200);
+  assert.deepEqual(result.body.months.slice(0,3).map(m=>m.reintegrosPendientes),[450.25,450.25,0]);
+  assert.deepEqual(result.body.months.slice(0,3).map(m=>m.baseRegistrada),[-550.25,-450.25,0]);
+  assert.equal(result.body.months[0].egresos,100,'temporary deduction is not a second expense');
+  const usd = await run(planner,{...params,moneda:'USD'},db);
+  assert.equal(usd.body.months[0].reintegrosPendientes,0);
+
+  db.tables.perfiles_usuario[0].preferencias.cc_settlements.pending = '2026-12-18';
+  const after = await run(planner,params,db);
+  assert.equal(after.body.months[0].baseRegistrada,-100);
+  assert.equal(after.body.months[0].margenEscenario,-100);
+  assert.equal(after.body.months[1].reintegrosPendientes,450.25,'settling does not change the next occurrence');
+});

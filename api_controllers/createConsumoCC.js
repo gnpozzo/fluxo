@@ -1,7 +1,9 @@
-import { addMonthsSafe, money } from '../shared/finance.js';
+import { addMonthsSafe, sharedBalance } from '../shared/finance.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 import { resolveUserCuenta } from '../api_lib/auth.js';
 import crypto from 'crypto';
+import { setCcCashHolds } from '../api_lib/cc-cash-holds.js';
+import { inputError } from '../api_lib/validation.js';
 
 
 
@@ -36,6 +38,12 @@ export default async function handler(req, res) {
       ? consumo.porcentajeImputado
       : (consumo.usaPorcentaje ? consumo.porcentajeYo : 50);
     
+    if (consumo.descuentaNeto !== undefined && typeof consumo.descuentaNeto !== 'boolean') {
+      throw inputError('La opción de descontar del neto debe ser sí o no.');
+    }
+    if (consumo.descuentaNeto && sharedBalance(consumo.importe, porcentajeImputado, consumo.pagador).balance <= 0) {
+      throw inputError('Solo se descuenta del neto un reintegro a cobrar.');
+    }
     const ccItems = [];
     const fechaBase = new Date(consumo.fecha + 'T12:00:00Z');
     const recurGroupId = (tipo !== 'SIMPLE') ? 'CC_REC_' + crypto.randomUUID() : null;
@@ -105,6 +113,7 @@ export default async function handler(req, res) {
       insertRes = await supabase.from('cc_consumos').insert(ccItems);
     }
     if (insertRes.error) throw insertRes.error;
+    await setCcCashHolds(supabase, userId, ccItems.map(row => row.id_cc_consumo), consumo.descuentaNeto);
 
     return res.status(200).json({ success: true, data: { count: ccItems.length } });
   } catch (err) {

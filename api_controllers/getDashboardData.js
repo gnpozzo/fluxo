@@ -1,3 +1,4 @@
+import { monthlyCcCashHolds } from '../api_lib/cc-cash-holds.js';
 import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
 import { monthBounds } from '../shared/finance.js';
 import { summarize, savingAvailability, effectiveSavingsTarget, financialKind, evolution, rollingMonths, certainty } from '../shared/financial-model.js';
@@ -93,10 +94,6 @@ export default async function handler(req, res) {
     const monthKey = fechaInicio.slice(0, 7);
     const {data:profile, error:profileError} = await supabase.from('perfiles_usuario').select('preferencias').eq('id',userId).maybeSingle();
     if (profileError) throw profileError;
-    for (const currency of ['ARS','USD']) {
-      const goal = effectiveSavingsTarget(profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${monthKey}`]);
-      Object.assign(kpisPorMoneda[currency], savingAvailability(kpisPorMoneda[currency], goal));
-    }
     // Consulta histórica y proyectada para evolución temporal (12 meses móviles + resto del año en curso)
     const [yNum, mNum] = fechaInicio.split('-').map(Number);
     const activeMesKey = `${yNum}-${String(mNum).padStart(2, '0')}`;
@@ -109,7 +106,16 @@ export default async function handler(req, res) {
     // Hasta fin de año en curso para proyecciones
     const endRange = monthBounds(rollingMonths(activeMesKey).at(-1))[1];
 
-    const histMovs=await readAll(()=>supabase.from('movimientos').select('*, categorias(nombre)').eq('id_cuenta_principal',resolvedCuenta).eq('user_id',userId).gte('fecha',startRange).lte('fecha',endRange).order('fecha').order('id_movimiento'));
+    const [histMovs, ccHolds] = await Promise.all([
+      readAll(()=>supabase.from('movimientos').select('*, categorias(nombre)').eq('id_cuenta_principal',resolvedCuenta).eq('user_id',userId).gte('fecha',startRange).lte('fecha',endRange).order('fecha').order('id_movimiento')),
+      monthlyCcCashHolds(supabase, userId, [resolvedCuenta], startRange, endRange, profile?.preferencias)
+    ]);
+    const ccHoldFor = (currency, month) => currency === 'ARS' ? ccHolds.get(`${resolvedCuenta}:${month}`) : 0;
+    for (const currency of ['ARS','USD']) {
+      const goal = effectiveSavingsTarget(profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${monthKey}`]);
+      Object.assign(kpisPorMoneda[currency], savingAvailability(kpisPorMoneda[currency], goal, ccHoldFor(currency, monthKey)));
+    }
+
 
     await normalizeFinancialAmounts(supabase,histMovs,userId);
     histMovs.forEach(m => {
@@ -124,7 +130,7 @@ export default async function handler(req, res) {
     const months = rollingMonths(startRange.slice(0, 7), 23);
     const evolucionPorMoneda = { ARS: evolution(histMovs, months, 'ARS'), USD: evolution(histMovs, months, 'USD') };
     for(const currency of ['ARS','USD']) for(const item of evolucionPorMoneda[currency]) {
-      Object.assign(item,savingAvailability(item,effectiveSavingsTarget(profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${item.mes}`])));
+      Object.assign(item,savingAvailability(item,effectiveSavingsTarget(profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${item.mes}`]), ccHoldFor(currency, item.mes)));
     }
     const evolucionMensual = evolucionPorMoneda.ARS;
     return res.status(200).json({

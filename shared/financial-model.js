@@ -41,13 +41,14 @@ export function effectiveSavingsTarget(plan = {}) {
   return plan?.reserveInformational === true ? 0 : Number(plan?.reserve || 0);
 }
 
-export function savingAvailability(summary, target = 0) {
+export function savingAvailability(summary, target = 0, pendingCcHold = 0) {
   const goal = Math.max(0, Number(target) || 0);
   const scheduledRemainder = money(Math.max(0, goal - summary.reservas));
   const netMoved = money(summary.reservas - summary.retiros);
-  return { ahorroPrevisto: money(goal), ahorroPendiente: scheduledRemainder,
+  const reintegrosPendientes = money(Math.max(0, Number(pendingCcHold) || 0));
+  return { ahorroPrevisto: money(goal), ahorroPendiente: scheduledRemainder, reintegrosPendientes,
     ahorroNeto: netMoved, reservaPrevista: money(netMoved + scheduledRemainder),
-    disponible: money(summary.resultado - netMoved - scheduledRemainder) };
+    disponible: money(summary.resultado - netMoved - scheduledRemainder - reintegrosPendientes) };
 }
 
 export function certainty(row, today = todayArgentina()) {
@@ -120,13 +121,14 @@ export function planMonth(rows, plan = {}, currency = 'ARS', today = todayArgent
   const budgetRemaining = money(budgets.reduce((n, b) => n + b.remaining, 0));
   const extraIncome = money((plan.incomes||[]).reduce((n,item)=>n+Number(item.amount||0),0));
   const income = Math.max(actual.ingresos, Number(plan.income || 0)) + extraIncome;
-  const availability = savingAvailability(actual, effectiveSavingsTarget(plan));
+  const availability = savingAvailability(actual, effectiveSavingsTarget(plan), plan.pendingCcHold);
+  const afterPending = income - actual.egresos - budgetRemaining - availability.reintegrosPendientes;
   const reserve = availability.reservaPrevista;
   const scenarios = money((plan.scenarios || []).reduce((n, s) => n + Number(s.amount || 0), 0));
   return { ...actual, ...availability, comprometido: money(actual.egresos - estimated), estimado: money(estimated),
-    presupuestado: budgetRemaining, budgets, ingresosVirtuales: extraIncome, baseRegistrada: money(savingAvailability(actual,plan.actualReserve).disponible), ingresosPrevistos: money(income), reservaPrevista: money(reserve),
-    escenarios: scenarios, resultadoPrevisto: money(income - actual.egresos - budgetRemaining),
-    margenPlanificado: money(income - actual.egresos - budgetRemaining - reserve),
-    margenEscenario: money(income - actual.egresos - budgetRemaining - reserve - scenarios),
+    presupuestado: budgetRemaining, budgets, ingresosVirtuales: extraIncome, baseRegistrada: money(savingAvailability(actual, plan.actualReserve, availability.reintegrosPendientes).disponible), ingresosPrevistos: money(income), reservaPrevista: money(reserve),
+    escenarios: scenarios, resultadoPrevisto: money(afterPending),
+    margenPlanificado: money(afterPending - reserve),
+    margenEscenario: money(afterPending - reserve - scenarios),
     cobertura: budgets.length ? 'Incluye solo categorías presupuestadas y operaciones registradas.' : 'Faltan presupuestos variables; no equivale a dinero disponible.' };
 }

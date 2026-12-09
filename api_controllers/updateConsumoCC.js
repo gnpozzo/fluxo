@@ -1,6 +1,7 @@
-import { addMonthsSafe, civilDate } from '../shared/finance.js';
+import { addMonthsSafe, civilDate, sharedBalance } from '../shared/finance.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 import { resolveUserCuenta } from '../api_lib/auth.js';
+import { setCcCashHolds } from '../api_lib/cc-cash-holds.js';
 import { getCcSettlements } from '../api_lib/cc-settlements.js';
 import { inputError, validateFinancialInput } from '../api_lib/validation.js';
 import crypto from 'crypto';
@@ -52,6 +53,12 @@ export default async function handler(req, res) {
       porcentaje_imputado: porcentajeImputado
     };
     validateFinancialInput({ importe: fields.importe, porcentajeImputado });
+    if (consumo.descuentaNeto !== undefined && typeof consumo.descuentaNeto !== 'boolean') {
+      throw inputError('La opción de descontar del neto debe ser sí o no.');
+    }
+    if (consumo.descuentaNeto && sharedBalance(fields.importe, porcentajeImputado, fields.pagador).balance <= 0) {
+      throw inputError('Solo se descuenta del neto un reintegro a cobrar.');
+    }
     if (!fields.id_categoria || typeof fields.descripcion !== 'string' || !fields.descripcion.trim() ||
         !['YO', 'OTRO'].includes(fields.pagador)) throw inputError('Completá los datos del gasto.');
     if (fields.id_usuario) {
@@ -79,6 +86,7 @@ export default async function handler(req, res) {
       const result = await supabase.from('cc_consumos').update(fields)
         .eq('user_id', userId).eq('id_cuenta_principal', cuenta).eq('id_cc_consumo', id);
       if (result.error) throw result.error;
+      await setCcCashHolds(supabase, userId, [id], consumo.descuentaNeto);
       return res.status(200).json({ success: true, data: {} });
     }
 
@@ -90,9 +98,9 @@ export default async function handler(req, res) {
       .eq('recur_group_id', original.recurGroupId).eq('user_id', userId).eq('id_cuenta_principal', cuenta).gte('fecha', first);
     if (seriesError) throw seriesError;
     if (!series?.length) throw inputError('No se encontró la serie en esta cuenta.', 404);
-    const { settlements } = await getCcSettlements(supabase, userId);
-    if (series.some(c => Object.hasOwn(settlements, c.id_cc_consumo))) {
-      throw inputError('La serie contiene gastos saldados. Editá cada cuota por separado.');
+    const { settlements, preferences } = await getCcSettlements(supabase, userId);
+    if (series.some(c => Object.hasOwn(settlements, c.id_cc_consumo) || preferences.cc_cash_holds?.[c.id_cc_consumo] === true)) {
+      throw inputError('La serie contiene gastos saldados o que descuentan del neto. Editá cada cuota por separado.');
     }
     const result = await supabase.from('cc_consumos').delete()
       .eq('recur_group_id', original.recurGroupId).eq('user_id', userId).eq('id_cuenta_principal', cuenta).gte('fecha', first);
@@ -158,6 +166,7 @@ export default async function handler(req, res) {
     if (!ccItems.length) throw inputError('La serie no generó gastos válidos.');
     const { error: insertError } = await supabase.from('cc_consumos').insert(ccItems);
     if (insertError) throw insertError;
+    await setCcCashHolds(supabase, userId, ccItems.map(row => row.id_cc_consumo), consumo.descuentaNeto);
 
     return res.status(200).json({ success: true, data: {} });
   } catch (err) {

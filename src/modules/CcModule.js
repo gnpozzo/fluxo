@@ -520,6 +520,13 @@ export class CCModule extends BaseModule {
           <label>Mi porcentaje (%)</label>
           <input class="input" type="number" name="porcentaje_yo" min="0" max="100" step="any" aria-label="Mi porcentaje (%)" value="${percentage}">
         </div>
+        <div class="form-group full-width">
+          <label class="form-switch">
+            <input type="checkbox" class="toggle-switch" name="descuenta_neto" ${data?.descuenta_neto ? 'checked' : ''}>
+            <span>Descontar del neto hasta saldar</span>
+          </label>
+          <small>Para reintegros en pesos que todavía no se descuentan en Movimientos o Tarjetas.</small>
+        </div>
       </form>
     `;
   }
@@ -563,7 +570,8 @@ export class CCModule extends BaseModule {
       cuotaTotal    : Number(d.cuota_total   || 1),
       periodos      : Number(d.periodos      || 12),
       usaPorcentaje : d.usa_porcentaje === 'on',
-      porcentajeYo  : d.usa_porcentaje === 'on' && d.porcentaje_yo !== '' ? Number(d.porcentaje_yo) : 50
+      porcentajeYo  : d.usa_porcentaje === 'on' && d.porcentaje_yo !== '' ? Number(d.porcentaje_yo) : 50,
+      descuentaNeto : d.descuenta_neto === 'on'
     };
 
     modal.setLoading(true);
@@ -1273,6 +1281,10 @@ export class CCModule extends BaseModule {
                 amount ? `${amount > 0 ? 'A cobrar' : 'A pagar'}: ${App.Utils.formatearMoneda(Math.abs(amount))}` : ''}
             </span>
           </div>
+          ${row.descuenta_neto ? `<div class="detail-item">
+            <span class="detail-label">Descuento del neto</span>
+            <span class="detail-value">${App.Utils.formatearMoneda(row.descuento_neto ?? 0)}</span>
+          </div>` : ''}
           <div class="detail-item">
             <span class="detail-label">Etiquetas</span>
             <span class="detail-value">${badges.length > 0 ? badges.join(' ') : '<span style="color:var(--texto-3)">Ninguna</span>'}</span>
@@ -1300,9 +1312,8 @@ export class CCModule extends BaseModule {
           idCuenta: App.Store.cuenta, id: row.id_consumo_cc, saldado: !settled
         });
         detailModal.close();
-        App.API.invalidatePattern('api_getConsumosCC');
-        App.Store.invalidateModulo(this.moduleId);
-        await this.cargar();
+        App.API.invalidateAll();
+        App.Events.emit('data:changed');
         App.Toast.success(settled ? 'Gasto nuevamente pendiente.' : 'Gasto marcado como saldado.');
       } catch (error) {
         App.Toast.error(error.message || 'No se pudo cambiar el estado.');

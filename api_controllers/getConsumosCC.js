@@ -1,4 +1,5 @@
 import { readAll } from '../api_lib/read-all.js';
+import { ccCashHold } from '../api_lib/cc-cash-holds.js';
 import { getCcSettlements } from '../api_lib/cc-settlements.js';
 import { money, sharedBalance } from '../shared/finance.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
@@ -32,7 +33,7 @@ export default async function handler(req, res) {
 
     const start = new Date(fechaInicio + 'T12:00:00Z'); start.setUTCMonth(start.getUTCMonth()-11);
     const historyStart = start.toISOString().slice(0,7)+'-01';
-    const [historicos, detalles, contactos, { settlements }] = await Promise.all([
+    const [historicos, detalles, contactos, { preferences, settlements }] = await Promise.all([
       readAll(() => supabase.rpc('get_consumos_cc_list', { p_id_cuenta: cuenta, p_fecha_inicio: historyStart, p_fecha_fin: fechaFin })),
       // The existing RPC does not return the contact or category IDs needed to edit in place.
       readAll(() => supabase.from('cc_consumos').select('id_cc_consumo,id_usuario,id_categoria')
@@ -59,6 +60,8 @@ export default async function handler(req, res) {
         mi_parte: own,
         saldo_pendiente: fechaSaldado ? 0 : balance,
         fecha_saldado: fechaSaldado,
+        descuenta_neto: Object.hasOwn(preferences.cc_cash_holds ?? {}, c.id_cc_consumo) && preferences.cc_cash_holds[c.id_cc_consumo] === true,
+        descuento_neto: ccCashHold(c, preferences),
         estado_reintegro: fechaSaldado ? 'SALDADO' : balance ? 'PENDIENTE' : 'SIN_REINTEGRO'
       };
     });

@@ -1,3 +1,4 @@
+import { monthlyCcCashHolds } from '../api_lib/cc-cash-holds.js';
 import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
 import { scenarioItems, virtualExpenses } from '../api_lib/financial-plans.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
@@ -25,7 +26,12 @@ export default async function handler(req,res) {
     if(profileError || logError) throw profileError || logError;
     const preferences=profile?.preferencias||{};
     const plans=preferences[body.actualSavings===true?'financial_plans':'virtual_financial_plans'] || {};
-    const storedRows=await readAll(()=>db.from('movimientos').select('*, categorias(nombre)').eq('user_id',userId).in('id_cuenta_principal',selected.map(a=>a.id_cuenta_principal)).gte('fecha',mes+'-01').lte('fecha',monthBounds(months.at(-1))[1]).order('fecha').order('id_movimiento'));
+    const accountIds = selected.map(a=>a.id_cuenta_principal);
+    const first = mes+'-01', last = monthBounds(months.at(-1))[1];
+    const [storedRows, ccHolds] = await Promise.all([
+      readAll(()=>db.from('movimientos').select('*, categorias(nombre)').eq('user_id',userId).in('id_cuenta_principal',accountIds).gte('fecha',first).lte('fecha',last).order('fecha').order('id_movimiento')),
+      moneda === 'ARS' ? monthlyCcCashHolds(db,userId,accountIds,first,last,preferences) : new Map()
+    ]);
     const rows=storedRows.map(row=>({...row}));
     await normalizeFinancialAmounts(db,rows,userId);
     const state=logs?.[0]?.contexto || {};
@@ -34,12 +40,12 @@ export default async function handler(req,res) {
       const stored=plans[`${account.id_cuenta_principal}:${moneda}:${month}`] || {};
       const plan={...stored,scenarios:scenarioItems(stored)};
       const expenses=body.actualSavings===true?[]:virtualExpenses(plans,account.id_cuenta_principal,moneda,month);
-      return {mes:month,plan,virtualExpenses:expenses,...planMonth(rows.filter(r=>r.id_cuenta_principal===account.id_cuenta_principal && r.fecha.slice(0,7)===month),{...plan,scenarios:expenses,actualReserve:effectiveSavingsTarget(preferences.financial_plans?.[`${account.id_cuenta_principal}:${moneda}:${month}`])},moneda)};
+      return {mes:month,plan,virtualExpenses:expenses,...planMonth(rows.filter(r=>r.id_cuenta_principal===account.id_cuenta_principal && r.fecha.slice(0,7)===month),{...plan,scenarios:expenses,pendingCcHold:ccHolds.get(`${account.id_cuenta_principal}:${month}`),actualReserve:effectiveSavingsTarget(preferences.financial_plans?.[`${account.id_cuenta_principal}:${moneda}:${month}`])},moneda)};
     })}));
     const totals=months.map((month,index)=>{
       const items=byAccount.map(a=>a.months[index]);
       const total={mes:month};
-      for(const key of ['ingresos','egresos','comprometido','estimado','presupuestado','ingresosPrevistos','ingresosVirtuales','baseRegistrada','reservaPrevista','escenarios','resultadoPrevisto','margenPlanificado','margenEscenario','egresosPendientes']) total[key]=Math.round(items.reduce((n,r)=>n+r[key],0)*100)/100;
+      for(const key of ['ingresos','egresos','comprometido','estimado','presupuestado','ingresosPrevistos','ingresosVirtuales','baseRegistrada','reservaPrevista','reintegrosPendientes','escenarios','resultadoPrevisto','margenPlanificado','margenEscenario','egresosPendientes']) total[key]=Math.round(items.reduce((n,r)=>n+r[key],0)*100)/100;
       return total;
     });
     return res.status(200).json({success:true,cuenta,mes,moneda,accounts:byAccount,months:totals,

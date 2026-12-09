@@ -60,10 +60,12 @@ const server=http.createServer((req,res)=>{
     row.id_usuario=args[1].data.idUsuario;
     row.contacto_nombre='Contacto QA';
     row.porcentaje_imputado=args[1].data.porcentajeYo;
+    row.descuenta_neto=args[1].data.descuentaNeto;
    }
    const {own,balance}=sharedBalance(row.importe_total,row.porcentaje_imputado,row.pagador);
    row.mi_parte=own;
    row.saldo_pendiente=row.fecha_saldado?0:balance;
+   row.descuento_neto=row.descuenta_neto?row.saldo_pendiente:0;
    fixtures.getConsumosCC.kpis.saldoNeto=row.saldo_pendiente;
    res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true}));
   });return;
@@ -539,12 +541,16 @@ try {
  await click(qaShared);await click('#detail-cc-edit');
  assert.deepEqual(await page.$eval('#modal-cc.modal-open input[name="porcentaje_yo"]',el=>[el.value,el.checkValidity()]),['0',true]);
  await page.select('#modal-cc.modal-open select[name="id_usuario"]','QA-CONTACT');
+ await click('#modal-cc.modal-open input[name="descuenta_neto"]');
  await click('#modal-cc.modal-open .modal-confirm');
  await page.waitForFunction(()=>!document.querySelector('#modal-cc.modal-open'));
  assert.equal(sharedRequests.at(-1).args[1].data.porcentajeYo,0);
  assert.equal(sharedRequests.at(-1).args[1].data.idUsuario,'QA-CONTACT');
+ assert.equal(sharedRequests.at(-1).args[1].data.descuentaNeto,true);
  await page.waitForFunction(()=>document.querySelector('.cc-contact-card[data-id="QA-CONTACT"]')?.textContent.includes('Te debe'));
- await click(qaShared);await click('#detail-cc-settle');
+ await click(qaShared);
+ assert.match(await page.$eval('#modal-cc-detail.modal-open',el=>el.innerText),/Descuento del neto/i);
+ await click('#detail-cc-settle');
  await page.waitForFunction(()=>document.querySelector('#cc-consumos-list [data-id="QA-SHARED"]')?.textContent.includes('Saldado'));
  assert.match(await page.$eval('.cc-contact-card[data-id="QA-CONTACT"]',el=>el.textContent),/Al día/);
  assert.equal(sharedRequests.at(-1).args[0].saldado,true);
