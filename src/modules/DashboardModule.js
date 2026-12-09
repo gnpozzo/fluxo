@@ -283,7 +283,8 @@ export class DashboardModule extends BaseModule {
       saldoValEl.classList.toggle('negativo', (kpis.disponible ?? kpis.resultado) < 0);
     }
 
-    if(convValEl) convValEl.textContent = 'Apartado neto: ' + format(kpis.ahorroNeto ?? 0) + ' · Por apartar: ' + format(kpis.ahorroPendiente ?? 0);
+    if(convValEl) convValEl.textContent = 'Apartado neto: ' + format(kpis.ahorroNeto ?? 0) + ' · Por apartar: ' + format(kpis.ahorroPendiente ?? 0)
+      + (kpis.reintegrosPendientes > 0 ? ' · Reintegros pendientes: −' + format(kpis.reintegrosPendientes) : '');
     if (breakdownIngresosEl) {
       breakdownIngresosEl.textContent = format(kpis.ingresos);
     }

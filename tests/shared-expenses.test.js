@@ -109,3 +109,19 @@ test('a settled expense must be reopened before changing its contact or amount',
   assert.equal(tables.cc_consumos[0].descripcion,'Nota de prueba');
   assert.ok(tables.perfiles_usuario[0].preferencias.cc_settlements.jan);
 });
+
+test('a pending fully reimbursable expense can opt in without changing its share or recorded amount', async () => {
+  const tables = fixture();
+  const payload = editPayload();
+  payload.data.descuentaNeto = true;
+  const allowed = await request(edit, tables, payload);
+  assert.equal(allowed.code,200);
+  assert.equal(tables.cc_consumos[0].porcentaje_imputado,0);
+  assert.equal(tables.perfiles_usuario[0].preferencias.cc_cash_holds.jan,true);
+
+  await request(settle,tables,[{idCuenta:'personal',id:'jan',saldado:true}]);
+  assert.equal(tables.perfiles_usuario[0].preferencias.cc_cash_holds.jan,true,'settling keeps the setting for reopening');
+  payload.data.descuentaNeto = false;
+  assert.equal((await request(edit,tables,payload)).code,200);
+  assert.deepEqual(tables.perfiles_usuario[0].preferencias.cc_cash_holds,{});
+});
