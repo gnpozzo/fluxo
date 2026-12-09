@@ -7,8 +7,16 @@ function database() {
  return {from(table){
   const filters={};let from='',to='';
   const result=()=>{
-   if(table==='perfiles_usuario') { assert.equal(filters.id,'user'); return {data:{preferencias:{financial_plans:{'account:ARS:2026-10':{reserve:30}}}}}; }
+   if(table==='perfiles_usuario') { assert.equal(filters.id,'user'); return {data:{preferencias:{financial_plans:{'account:ARS:2026-10':{reserve:30}},cc_settlements:{october:'2026-10-06'}}}}; }
    assert.equal(filters.user_id || filters.mensaje,'user');
+   if(table==='cc_consumos') {
+    assert.equal(filters.id_cuenta_principal,'account');
+    return {data:[{id_cc_consumo:'october',id_usuario:'contact',id_categoria:'CAT'}]};
+   }
+   if(table==='cta_corriente_usuarios') {
+    assert.equal(filters.id_cuenta_principal,'account');
+    return {data:[{id_usuario:'contact',nombre:'Contacto QA'}]};
+   }
    if(table==='cuentas_principales')return {data:[{id_cuenta_principal:'account',nombre:'QA'}]};
    if(table==='logs')return {data:[]};
    assert.equal(filters.id_cuenta_principal,'account');
@@ -26,4 +34,12 @@ test('dashboard returns category-aware historical detail scoped to the authentic
 });
 test('shared history preserves monthly totals and maps detail without extending account scope',async()=>{
  const res=await run(shared);assert.equal(res.code,200);assert.equal(res.body.consumos.length,1);assert.equal(res.body.consumosHistoricos.length,2);assert.equal(res.body.kpis.gastoYo,100);assert.equal(res.body.consumosHistoricos[0].mi_parte,20);
+ assert.equal(res.body.consumosHistoricos[0].estado_reintegro,'PENDIENTE');
+ assert.equal(res.body.consumos[0].mi_parte,50);
+ assert.equal(res.body.consumos[0].estado_reintegro,'SALDADO');
+ assert.equal(res.body.consumos[0].saldo_pendiente,0);
+ assert.equal(res.body.consumos[0].fecha_saldado,'2026-10-06');
+ assert.equal(res.body.consumos[0].contacto_nombre,'Contacto QA');
+ assert.equal(res.body.consumos[0].id_categoria,'CAT');
+ assert.equal(res.body.kpis.saldoNeto,0);
 });
