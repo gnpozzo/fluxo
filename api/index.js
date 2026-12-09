@@ -41,6 +41,7 @@ import getProyeccionTC from '../api_controllers/getProyeccionTC.js';
 import getUserInfo from '../api_controllers/getUserInfo.js';
 import updateAhorro from '../api_controllers/updateAhorro.js';
 import updateConsumoCC from '../api_controllers/updateConsumoCC.js';
+import updateConsumoCCSettlement from '../api_controllers/updateConsumoCCSettlement.js';
 import updateConsumoTC from '../api_controllers/updateConsumoTC.js';
 import updateMovimiento from '../api_controllers/updateMovimiento.js';
 import telegramWebhook from '../api_controllers/telegramWebhook.js';
@@ -107,6 +108,7 @@ async function dispatch(req, res) {
       case 'api_getUserInfo': return await getUserInfo(req, res);
       case 'updateAhorro': return await updateAhorro(req, res);
       case 'updateConsumoCC': return await updateConsumoCC(req, res);
+      case 'updateConsumoCCSettlement': return await updateConsumoCCSettlement(req, res);
       case 'updateConsumoTC': return await updateConsumoTC(req, res);
       case 'updateMovimiento': return await updateMovimiento(req, res);
       case 'telegramWebhook': return await telegramWebhook(req, res);

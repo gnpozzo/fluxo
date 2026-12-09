@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
 import { virtualExpenses } from '../api_lib/financial-plans.js';
 import { planMonth, rollingMonths } from '../shared/financial-model.js';
+import { sharedBalance } from '../shared/finance.js';
 
 const user={id:'11111111-1111-4111-8111-111111111111',email:'qa@example.test',aud:'authenticated',role:'authenticated',user_metadata:{full_name:'QA'}};
 const account={id_cuenta_principal:'QA',nombre:'QA',activa:true,es_predeterminada:true,modulo_tarjetas_activo:true,modulo_cc_activo:true,modulo_ahorro_activo:true,modulo_inversiones_activo:true};
@@ -27,6 +28,7 @@ const fixtures={
 };
 const csp=JSON.parse(fs.readFileSync('vercel.json')).headers[0].headers.find(h=>h.key==='Content-Security-Policy').value;
 const paymentRequests=[];
+const sharedRequests=[];
 const plans={},actualPlans={};const planRequests=[];const brokerRequests=[];const confirmationRequests=[];
 const server=http.createServer((req,res)=>{
  res.setHeader('Content-Security-Policy',csp);
@@ -45,6 +47,25 @@ const server=http.createServer((req,res)=>{
  if(req.url==='/api/createInversion' && req.method==='POST') {
   let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
    brokerRequests.push(JSON.parse(raw));res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true}));
+  });return;
+ }
+ if(['/api/updateConsumoCC','/api/updateConsumoCCSettlement'].includes(req.url) && req.method==='POST') {
+  let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
+   const args=JSON.parse(raw);sharedRequests.push({url:req.url,args});
+   const row=fixtures.getConsumosCC.consumos[0];
+   if(req.url.endsWith('Settlement')) {
+    row.estado_reintegro=args[0].saldado?'SALDADO':'PENDIENTE';
+    row.fecha_saldado=args[0].saldado?'2026-10-10':null;
+   } else {
+    row.id_usuario=args[1].data.idUsuario;
+    row.contacto_nombre='Contacto QA';
+    row.porcentaje_imputado=args[1].data.porcentajeYo;
+   }
+   const {own,balance}=sharedBalance(row.importe_total,row.porcentaje_imputado,row.pagador);
+   row.mi_parte=own;
+   row.saldo_pendiente=row.fecha_saldado?0:balance;
+   fixtures.getConsumosCC.kpis.saldoNeto=row.saldo_pendiente;
+   res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true}));
   });return;
  }
  if(req.url==='/api/togglePago' && req.method==='POST') {
@@ -503,6 +524,40 @@ try {
  await click('#modal-inv-transferencia .modal-confirm');
  await page.waitForFunction(()=>!document.querySelector('#modal-inv-transferencia.modal-open'));
  assert.equal(brokerRequests.at(-1).tipoOp,'RETIRO');assert.equal(brokerRequests.at(-1).importe,50);
+
+ // Shared expenses: save an existing 0% split, then mark and reopen it independently.
+ const sharedRow={id_consumo_cc:'QA-SHARED',fecha:'2026-10-10',descripcion:'Reintegro de prueba',
+  id_categoria:'QA-CC-CAT',categoria_nombre:'Vivienda',importe_total:1234.56,pagador:'YO',porcentaje_imputado:0,
+  mi_parte:0,saldo_pendiente:1234.56,estado_reintegro:'PENDIENTE'};
+ fixtures.getConsumosCC={success:true,consumos:[sharedRow],consumosHistoricos:[sharedRow],kpis:{gastoYo:1234.56,saldoNeto:1234.56}};
+ fixtures.admin_getCtaCorrienteUsuarios={success:true,data:[{id_usuario:'QA-CONTACT',nombre:'Contacto QA',id_cuenta_principal:'QA',es_yo:false}]};
+ await page.evaluate(()=>{window._appCategorias=[{id_categoria:'QA-CC-CAT',nombre:'Vivienda',activa:true}];App.API.invalidatePattern('api_getConsumosCC');App.Store.invalidateModulo('cc');});
+ await openNavigation(1440);await click('#tab-btn-cc');
+ const qaShared='#cc-consumos-list [data-id="QA-SHARED"]';
+ await page.waitForSelector(qaShared);
+ assert.match(await page.$eval(qaShared,el=>el.textContent),/0%.*Pendiente/s);
+ await click(qaShared);await click('#detail-cc-edit');
+ assert.deepEqual(await page.$eval('#modal-cc.modal-open input[name="porcentaje_yo"]',el=>[el.value,el.checkValidity()]),['0',true]);
+ await page.select('#modal-cc.modal-open select[name="id_usuario"]','QA-CONTACT');
+ await click('#modal-cc.modal-open .modal-confirm');
+ await page.waitForFunction(()=>!document.querySelector('#modal-cc.modal-open'));
+ assert.equal(sharedRequests.at(-1).args[1].data.porcentajeYo,0);
+ assert.equal(sharedRequests.at(-1).args[1].data.idUsuario,'QA-CONTACT');
+ await page.waitForFunction(()=>document.querySelector('.cc-contact-card[data-id="QA-CONTACT"]')?.textContent.includes('Te debe'));
+ await click(qaShared);await click('#detail-cc-settle');
+ await page.waitForFunction(()=>document.querySelector('#cc-consumos-list [data-id="QA-SHARED"]')?.textContent.includes('Saldado'));
+ assert.match(await page.$eval('.cc-contact-card[data-id="QA-CONTACT"]',el=>el.textContent),/Al día/);
+ assert.equal(sharedRequests.at(-1).args[0].saldado,true);
+ await page.select('#cc-reimbursement-filter','PENDIENTE');
+ assert.equal(await page.$(qaShared),null);
+ await page.select('#cc-reimbursement-filter','SALDADO');
+ await click(qaShared);await click('#detail-cc-settle');
+ await page.waitForFunction(()=>!document.querySelector('#cc-consumos-list [data-id="QA-SHARED"]'));
+ assert.equal(sharedRequests.at(-1).args[0].saldado,false);
+ await page.select('#cc-reimbursement-filter','PENDIENTE');
+ await page.waitForFunction(()=>document.querySelector('#cc-consumos-list [data-id="QA-SHARED"]')?.textContent.includes('Pendiente'));
+ assert.match(await page.$eval('.cc-contact-card[data-id="QA-CONTACT"]',el=>el.textContent),/Te debe/);
+ console.log('PASS: edit a zero-percent shared expense, settle, reopen and filter pending balances.');
 
  // Realistic family ledger, large figures and long labels at phone/tablet breakpoints.
  const richRows=[{...manual,id_movimiento:'RESP-MANUAL',importe:539526,descripcion:'Adoratrices Matrícula del colegio familiar',categoria_nombre:'Educación y gastos familiares compartidos'},

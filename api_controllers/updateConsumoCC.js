@@ -1,14 +1,9 @@
-import { addMonthsSafe, money } from '../shared/finance.js';
+import { addMonthsSafe, civilDate } from '../shared/finance.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 import { resolveUserCuenta } from '../api_lib/auth.js';
+import { getCcSettlements } from '../api_lib/cc-settlements.js';
+import { inputError, validateFinancialInput } from '../api_lib/validation.js';
 import crypto from 'crypto';
-
-// En el OLD API, updateConsumoCC hacía un delete + create.
-// Como los endpoints son archivos separados, lo resolvemos internamente aquí.
-// Pero como es un serverless function, simplemente importaremos deleteConsumoCC.js 
-// o haremos las queries directamente. Por simplicidad, haré las queries.
-
-
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
@@ -41,34 +36,67 @@ export default async function handler(req, res) {
     const scope = request.scope || rawScope || 'SINGLE';
     const consumo = (data && Object.keys(data).length > 0) ? data : request;
     
-    // 1. DELETE (scoped to user_id)
-    if (scope === 'SINGLE') {
-      const origId = original.consumoId || original.id || original.id_cc_consumo || (typeof bodyArgs?.[0] === 'string' ? bodyArgs[0] : null);
-      if (origId) {
-        const { error } = await supabase.from('cc_consumos').delete().eq('id_cc_consumo', origId).eq('user_id', userId);
-        if (error) throw error;
-      }
-    } else if (scope === 'SERIES') {
-      const { error } = await supabase.from('cc_consumos').delete()
-        .eq('recur_group_id', original.recurGroupId)
-        .eq('user_id', userId)
-        .gte('fecha', original.fecha);
+    if (!consumo.idCuenta) throw inputError('Seleccioná una cuenta.');
+    const cuenta = await resolveUserCuenta(supabase, consumo.idCuenta, userId);
+    if (!cuenta) throw inputError('La cuenta no pertenece al usuario.', 403);
+    consumo.idCuenta = cuenta;
+    const tipo = consumo.tipo || (consumo.tipoConsumo === 'COMUN' ? 'SIMPLE' : (consumo.tipoConsumo || 'SIMPLE'));
+    const porcentajeImputado = Number(consumo.porcentajeImputado ?? (consumo.usaPorcentaje ? consumo.porcentajeYo : 50));
+    const fields = {
+      id_categoria: consumo.idCategoria,
+      id_usuario: consumo.idUsuario || null,
+      fecha: civilDate(consumo.fecha),
+      descripcion: consumo.descripcion,
+      importe: Number(consumo.importe),
+      pagador: consumo.pagador,
+      porcentaje_imputado: porcentajeImputado
+    };
+    validateFinancialInput({ importe: fields.importe, porcentajeImputado });
+    if (!fields.id_categoria || typeof fields.descripcion !== 'string' || !fields.descripcion.trim() ||
+        !['YO', 'OTRO'].includes(fields.pagador)) throw inputError('Completá los datos del gasto.');
+    if (fields.id_usuario) {
+      const { data: contact, error } = await supabase.from('cta_corriente_usuarios').select('id_usuario')
+        .eq('id_usuario', fields.id_usuario).eq('id_cuenta_principal', cuenta).eq('user_id', userId).maybeSingle();
       if (error) throw error;
+      if (!contact) throw inputError('El contacto no pertenece a esta cuenta.', 403);
     }
-    
-    // 2. CREATE
-    if (scope === 'SINGLE') consumo.tipo = 'SIMPLE';
-    
-    if (consumo?.idCuenta) {
-      const resolved = await resolveUserCuenta(supabase, consumo.idCuenta, userId);
-      if (!resolved) return res.status(403).json({ success: false, error: 'Acceso denegado: La cuenta no pertenece al usuario autenticado.' });
-      consumo.idCuenta = resolved;
+    // Editing only this occurrence preserves the ID, original series and settlement.
+    if (scope === 'SINGLE') {
+      const id = original.consumoId || original.id || original.id_cc_consumo || bodyArgs?.[0];
+      if (typeof id !== 'string' || !id) throw inputError('Seleccioná un gasto compartido.');
+      const { data: current, error } = await supabase.from('cc_consumos')
+        .select('id_cc_consumo,id_usuario,importe,pagador,porcentaje_imputado')
+        .eq('user_id', userId).eq('id_cuenta_principal', cuenta).eq('id_cc_consumo', id).maybeSingle();
+      if (error) throw error;
+      if (!current) throw inputError('No se encontró el gasto en esta cuenta.', 404);
+      const changesDistribution = fields.importe !== Number(current.importe) ||
+        fields.porcentaje_imputado !== Number(current.porcentaje_imputado ?? 50) ||
+        fields.pagador !== current.pagador || fields.id_usuario !== (current.id_usuario ?? null);
+      if (changesDistribution) {
+        const { settlements } = await getCcSettlements(supabase, userId);
+        if (Object.hasOwn(settlements, id)) throw inputError('Volvé a marcarlo como pendiente antes de cambiar su reparto.');
+      }
+      const result = await supabase.from('cc_consumos').update(fields)
+        .eq('user_id', userId).eq('id_cuenta_principal', cuenta).eq('id_cc_consumo', id);
+      if (result.error) throw result.error;
+      return res.status(200).json({ success: true, data: {} });
     }
 
-    const tipo = consumo.tipo || (consumo.tipoConsumo === 'COMUN' ? 'SIMPLE' : (consumo.tipoConsumo || 'SIMPLE'));
-    const porcentajeImputado = (consumo.porcentajeImputado !== undefined && consumo.porcentajeImputado !== null)
-      ? consumo.porcentajeImputado
-      : (consumo.usaPorcentaje ? consumo.porcentajeYo : 50);
+    if (scope !== 'SERIES' || typeof original.recurGroupId !== 'string' || !original.recurGroupId) {
+      throw inputError('No se encontró la serie del gasto.');
+    }
+    const first = civilDate(original.fecha);
+    const { data: series, error: seriesError } = await supabase.from('cc_consumos').select('id_cc_consumo')
+      .eq('recur_group_id', original.recurGroupId).eq('user_id', userId).eq('id_cuenta_principal', cuenta).gte('fecha', first);
+    if (seriesError) throw seriesError;
+    if (!series?.length) throw inputError('No se encontró la serie en esta cuenta.', 404);
+    const { settlements } = await getCcSettlements(supabase, userId);
+    if (series.some(c => Object.hasOwn(settlements, c.id_cc_consumo))) {
+      throw inputError('La serie contiene gastos saldados. Editá cada cuota por separado.');
+    }
+    const result = await supabase.from('cc_consumos').delete()
+      .eq('recur_group_id', original.recurGroupId).eq('user_id', userId).eq('id_cuenta_principal', cuenta).gte('fecha', first);
+    if (result.error) throw result.error;
 
     const ccItems = [];
     const fechaBase = new Date(consumo.fecha + 'T12:00:00Z');
@@ -127,6 +155,7 @@ export default async function handler(req, res) {
       }
     }
 
+    if (!ccItems.length) throw inputError('La serie no generó gastos válidos.');
     const { error: insertError } = await supabase.from('cc_consumos').insert(ccItems);
     if (insertError) throw insertError;
 

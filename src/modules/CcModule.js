@@ -1,7 +1,15 @@
+import { money, sharedBalance } from '../../shared/finance.js';
 import { chartFont } from '../core/DesignSystem.js';
 import { ChartFilters, monthKey, movementDimensions, filteredEvolution } from '../core/ChartFilters.js';
 'use strict';
 import Chart from 'chart.js/auto';
+
+function reimbursementBadge(row) {
+  if (row.estado_reintegro === 'SALDADO') return '<span class="badge badge-ing">Saldado</span>';
+  if (row.estado_reintegro === 'PENDIENTE') return '<span class="badge badge-recur">Pendiente</span>';
+  return '<span class="badge badge-neutro">Sin reintegro</span>';
+}
+
 /* ============================================================
    module-cc.js — v6.0.0 (FinSet Design)
    Módulo Cuenta Corriente (gastos compartidos).
@@ -29,6 +37,7 @@ export class CCModule extends BaseModule {
   #historicos = [];
   #consumosFilter = 'ALL'; // 'ALL' | 'YO' | 'OTRO'
   #consumosSearch = '';
+  #reimbursementFilter = 'ALL';
   #categoriesChartInstance = null;
   #moneyFlowChartInstance = null;
   #contactoFiltro = null;
@@ -226,7 +235,7 @@ export class CCModule extends BaseModule {
               <div class="finset-kpi-icon icon-green">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
               </div>
-              <span class="finset-kpi-title">Saldo Neto</span>
+              <span class="finset-kpi-title">Saldo por liquidar</span>
             </div>
           </div>
           <div class="finset-kpi-value" id="cc-kpi-val-neto">$ 0,00</div>
@@ -298,7 +307,7 @@ export class CCModule extends BaseModule {
               <div class="dh-drilldown-summary" id="cc-consumos-summary">—</div>
             </div>
 
-            <div class="finset-card-actions" style="margin-left:auto; gap:10px; align-items:center;">
+            <div class="finset-card-actions" style="margin-left:auto; gap:10px; align-items:center; flex-wrap:wrap;">
               <div class="dh-filter-tabs" id="cc-consumos-tabs">
                 <button class="dh-tab-btn active" data-filter="ALL" id="cc-tab-all">Todos</button>
                 <button class="dh-tab-btn" data-filter="YO" id="cc-tab-yo">Pagué Yo</button>
@@ -310,6 +319,11 @@ export class CCModule extends BaseModule {
                 <input type="text" id="cc-consumos-search" placeholder="Buscar gasto..." class="finset-search-input" style="width:140px;">
               </div>
 
+              <select class="input" id="cc-reimbursement-filter" aria-label="Estado del reintegro" style="width:auto;">
+                <option value="ALL">Todos los estados</option>
+                <option value="PENDIENTE">Pendientes</option>
+                <option value="SALDADO">Saldados</option>
+              </select>
               <button class="btn btn-primary btn-sm" id="cc-btn-nuevo" style="display:inline-flex;align-items:center;gap:6px;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 <span>Nuevo Gasto</span>
@@ -421,7 +435,8 @@ export class CCModule extends BaseModule {
     const rawFecha  = data
       ? (data.fecha?.value || data.fecha || '').substring(0, 10)
       : new Date().toISOString().substring(0, 10);
-    const tipoCons  = data?.tipo_consumo || 'COMUN';
+    const percentage = Number(data?.porcentaje_imputado ?? data?.porcentaje_yo ?? 50);
+    const custom = percentage !== 50 || data?.usa_porcentaje === true;
 
     return `
       <form id="form-cc" class="form-grid">
@@ -456,15 +471,17 @@ export class CCModule extends BaseModule {
           </select>
         </div>
 
+        ${data ? '' : `
         <div class="form-group">
           <label>Tipo de consumo</label>
           <select class="input" name="tipo_consumo" id="cc-tipo-consumo">
-            <option value="COMUN"     ${tipoCons === 'COMUN'     ? 'selected':''}>Común</option>
-            <option value="CUOTAS"    ${tipoCons === 'CUOTAS'    ? 'selected':''}>En cuotas</option>
-            <option value="RECURRENTE"${tipoCons === 'RECURRENTE'? 'selected':''}>Recurrente</option>
+            <option value="COMUN"     selected>Común</option>
+            <option value="CUOTAS"    >En cuotas</option>
+            <option value="RECURRENTE">Recurrente</option>
           </select>
         </div>
 
+        `}
         <div class="form-group full-width">
           <label>Descripción <span class="required-mark">*</span></label>
           <input class="input" type="text" name="descripcion"
@@ -474,32 +491,34 @@ export class CCModule extends BaseModule {
         <div class="form-group">
           <label>Importe total <span class="required-mark">*</span></label>
           <input class="input" type="number" name="importe" min="0.01" step="0.01"
-                 value="${data?.importe_total || ''}" required>
+                 value="${Number(data?.importe_total ?? data?.importe ?? 0) || ''}" required>
         </div>
 
-        <div id="cc-cuotas-opts" class="form-group ${tipoCons !== 'CUOTAS' ? 'hidden' : ''}">
+        ${data ? '' : `
+        <div id="cc-cuotas-opts" class="form-group hidden">
           <label>Cuota actual / Total</label>
           <div style="display:flex;gap:var(--space-2)">
-            <input class="input" type="number" name="cuota_actual" min="1" value="${data?.cuota_actual || 1}" style="width:60px">
-            <input class="input" type="number" name="cuota_total"  min="2" value="${data?.cuota_total  || 12}" style="width:60px">
+            <input class="input" type="number" name="cuota_actual" min="1" value="1" style="width:60px">
+            <input class="input" type="number" name="cuota_total"  min="2" value="12" style="width:60px">
           </div>
         </div>
 
-        <div id="cc-recur-opts" class="form-group ${tipoCons !== 'RECURRENTE' ? 'hidden' : ''}">
+        <div id="cc-recur-opts" class="form-group hidden">
           <label>Períodos</label>
-          <input class="input" type="number" name="periodos" min="2" max="60" value="${data?.periodos || 12}">
+          <input class="input" type="number" name="periodos" min="2" max="60" value="12">
         </div>
 
+        `}
         <div class="form-group full-width">
           <label class="form-switch">
             <input type="checkbox" class="toggle-switch" name="usa_porcentaje"
-                   id="cc-chk-porc" ${data?.usa_porcentaje ? 'checked' : ''}>
+                   id="cc-chk-porc" ${custom ? 'checked' : ''}>
             <span>Usar porcentaje personalizado</span>
           </label>
         </div>
-        <div id="cc-porc-opts" class="form-group full-width ${!data?.usa_porcentaje ? 'hidden' : ''}">
+        <div id="cc-porc-opts" class="form-group full-width ${!custom ? 'hidden' : ''}">
           <label>Mi porcentaje (%)</label>
-          <input class="input" type="number" name="porcentaje_yo" min="1" max="99" value="${data?.porcentaje_yo || 50}">
+          <input class="input" type="number" name="porcentaje_yo" min="0" max="100" step="any" aria-label="Mi porcentaje (%)" value="${percentage}">
         </div>
       </form>
     `;
@@ -526,7 +545,7 @@ export class CCModule extends BaseModule {
     const d  = {};
     fd.forEach((v, k) => { d[k] = v; });
 
-    if (!d.fecha || !d.pagador || !d.id_categoria || !d.importe || Number(d.importe) <= 0) {
+    if (!d.fecha || !d.pagador || !d.id_usuario || !d.id_categoria || !d.importe || Number(d.importe) <= 0) {
       App.Toast.warning('Completá todos los campos obligatorios.');
       return;
     }
@@ -544,7 +563,7 @@ export class CCModule extends BaseModule {
       cuotaTotal    : Number(d.cuota_total   || 1),
       periodos      : Number(d.periodos      || 12),
       usaPorcentaje : d.usa_porcentaje === 'on',
-      porcentajeYo  : Number(d.porcentaje_yo || 50)
+      porcentajeYo  : d.usa_porcentaje === 'on' && d.porcentaje_yo !== '' ? Number(d.porcentaje_yo) : 50
     };
 
     modal.setLoading(true);
@@ -619,6 +638,11 @@ export class CCModule extends BaseModule {
       this.#filterConsumos();
     });
 
+    document.getElementById('cc-reimbursement-filter')?.addEventListener('change', (e) => {
+      this.#reimbursementFilter = e.target.value;
+      this.#filterConsumos();
+    });
+
     // Period switch for Money Flow
     document.getElementById('cc-period-switch')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -676,7 +700,8 @@ export class CCModule extends BaseModule {
         suAporte: 0,
         miParte: 0,
         suParte: 0,
-        cantidadOperaciones: 0
+        cantidadOperaciones: 0,
+        saldoNeto: 0
       };
     });
 
@@ -694,7 +719,8 @@ export class CCModule extends BaseModule {
           suAporte: 0,
           miParte: 0,
           suParte: 0,
-          cantidadOperaciones: 0
+          cantidadOperaciones: 0,
+          saldoNeto: 0
         };
       }
       const imp = Number(c.importe_total || c.importe || 0);
@@ -705,6 +731,7 @@ export class CCModule extends BaseModule {
       contactMap[cId].cantidadOperaciones += 1;
       contactMap[cId].miParte += miP;
       contactMap[cId].suParte += suP;
+      contactMap[cId].saldoNeto += Number(c.saldo_pendiente ?? sharedBalance(imp, c.porcentaje_imputado, c.pagador).balance);
 
       if (c.pagador === 'YO') {
         contactMap[cId].miAporte += imp;
@@ -715,27 +742,13 @@ export class CCModule extends BaseModule {
 
     const contactsList = Object.values(contactMap);
 
-    let globalNeto = 0;
-    contactsList.forEach(ct => {
-      let balance = 0;
-      pool.filter(c => (c.id_usuario === ct.id || c.contacto_nombre === ct.nombre || c.usuario_nombre === ct.nombre)).forEach(c => {
-        const imp = Number(c.importe_total || c.importe || 0);
-        const miP = Number(c.mi_parte || 0);
-        const suP = imp - miP;
-        if (c.pagador === 'YO') {
-          balance += suP;
-        } else {
-          balance -= miP;
-        }
-      });
-      ct.saldoNeto = balance;
-      globalNeto += balance;
-    });
+    contactsList.forEach(ct => { ct.saldoNeto = money(ct.saldoNeto); });
+    const globalNeto = money(contactsList.reduce((sum, ct) => sum + ct.saldoNeto, 0));
 
     if (statusEl) {
-      if (globalNeto > 0.01) {
+      if (globalNeto > 0) {
         statusEl.innerHTML = `<span style="color:var(--verde);">+${App.Utils.formatearMoneda(globalNeto)}</span> <span style="font-size:0.75rem;font-weight:500;color:var(--texto-3);">(A favor)</span>`;
-      } else if (globalNeto < -0.01) {
+      } else if (globalNeto < 0) {
         statusEl.innerHTML = `<span style="color:var(--rojo);">-${App.Utils.formatearMoneda(Math.abs(globalNeto))}</span> <span style="font-size:0.75rem;font-weight:500;color:var(--texto-3);">(A pagar)</span>`;
       } else {
         statusEl.innerHTML = `<span style="color:var(--texto-2);">$ 0,00</span> <span style="font-size:0.75rem;font-weight:500;color:var(--texto-3);">(Al día)</span>`;
@@ -763,8 +776,8 @@ export class CCModule extends BaseModule {
 
     listEl.innerHTML = contactsList.map(ct => {
       const isSelected = this.#contactoFiltro && (this.#contactoFiltro.id === ct.id || this.#contactoFiltro.nombre === ct.nombre);
-      const isPositive = ct.saldoNeto > 0.01;
-      const isNegative = ct.saldoNeto < -0.01;
+      const isPositive = ct.saldoNeto > 0;
+      const isNegative = ct.saldoNeto < 0;
 
       let balanceBadge = '';
       if (isPositive) {
@@ -849,6 +862,10 @@ export class CCModule extends BaseModule {
       filtered = filtered.filter(c => c.pagador === 'YO');
     } else if (this.#consumosFilter === 'OTRO') {
       filtered = filtered.filter(c => c.pagador !== 'YO');
+    }
+
+    if (this.#reimbursementFilter !== 'ALL') {
+      filtered = filtered.filter(c => c.estado_reintegro === this.#reimbursementFilter);
     }
 
     if (this.#consumosSearch && this.#consumosSearch.trim()) {
@@ -936,9 +953,10 @@ export class CCModule extends BaseModule {
       } else if (r.tipo_consumo === 'RECURRENTE') {
         badgesHtml += `<span class="badge badge-recur" style="font-size:0.68rem; margin-left:4px;">Recurrente</span>`;
       }
-      if (r.usa_porcentaje && r.porcentaje_yo) {
-        badgesHtml += `<span class="badge badge-neutro" style="font-size:0.68rem; margin-left:4px;">${r.porcentaje_yo}%</span>`;
+      if (r.porcentaje_imputado != null && Number(r.porcentaje_imputado) !== 50) {
+        badgesHtml += `<span class="badge badge-neutro" style="font-size:0.68rem; margin-left:4px;">${Number(r.porcentaje_imputado)}%</span>`;
       }
+      badgesHtml += reimbursementBadge(r);
 
       return `
         <div class="dh-drill-row" data-id="${r.id_consumo_cc}" style="cursor:pointer;">
@@ -1214,6 +1232,8 @@ export class CCModule extends BaseModule {
     const miParte = Number(row.mi_parte || 0);
     const importeTotal = Number(row.importe_total || row.importe || 0);
     const isYo = row.pagador === 'YO';
+    const amount = sharedBalance(importeTotal, row.porcentaje_imputado, row.pagador).balance;
+    const settled = row.estado_reintegro === 'SALDADO';
 
     const detailModal = new App.Modal('modal-cc-detail');
     detailModal.open({
@@ -1236,11 +1256,22 @@ export class CCModule extends BaseModule {
           </div>
           <div class="detail-item">
             <span class="detail-label">Pagador</span>
-            <span class="detail-value"><span class="badge ${isYo ? 'badge-tc' : 'badge-recur'}">${isYo ? 'Pagué Yo' : (row.pagador_nombre || 'Contacto')}</span></span>
+            <span class="detail-value"><span class="badge ${isYo ? 'badge-tc' : 'badge-recur'}">${isYo ? 'Pagué Yo' : App.Utils.escapeHtml(row.contacto_nombre || 'Contacto')}</span></span>
           </div>
           <div class="detail-item">
             <span class="detail-label">Categoría</span>
             <span class="detail-value">${App.Utils.escapeHtml(row.categoria_nombre || 'General')}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Contacto</span>
+            <span class="detail-value">${App.Utils.escapeHtml(row.contacto_nombre || 'Sin asignar')}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Reintegro</span>
+            <span class="detail-value">${reimbursementBadge(row)}
+              ${settled && row.fecha_saldado ? App.Utils.formatearFecha(row.fecha_saldado) :
+                amount ? `${amount > 0 ? 'A cobrar' : 'A pagar'}: ${App.Utils.formatearMoneda(Math.abs(amount))}` : ''}
+            </span>
           </div>
           <div class="detail-item">
             <span class="detail-label">Etiquetas</span>
@@ -1248,6 +1279,9 @@ export class CCModule extends BaseModule {
           </div>
         </div>
         <div class="detail-actions">
+          ${amount || settled ? `<button type="button" class="btn btn-primary" id="detail-cc-settle">
+            ${settled ? 'Volver a pendiente' : 'Marcar como saldado'}
+          </button>` : ''}
           <button class="btn btn-ghost" id="detail-cc-edit">${App.Icons.get('edit', 'icon-sm')} Editar</button>
           <button class="btn btn-danger" id="detail-cc-delete">${App.Icons.get('delete', 'icon-sm')} Eliminar</button>
         </div>
@@ -1257,6 +1291,24 @@ export class CCModule extends BaseModule {
     });
     const cb = detailModal.el.querySelector('.modal-confirm');
     if (cb) cb.style.display = 'none';
+
+    detailModal.el.querySelector('#detail-cc-settle')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        await App.API.call('api_updateConsumoCCSettlement', {
+          idCuenta: App.Store.cuenta, id: row.id_consumo_cc, saldado: !settled
+        });
+        detailModal.close();
+        App.API.invalidatePattern('api_getConsumosCC');
+        App.Store.invalidateModulo(this.moduleId);
+        await this.cargar();
+        App.Toast.success(settled ? 'Gasto nuevamente pendiente.' : 'Gasto marcado como saldado.');
+      } catch (error) {
+        App.Toast.error(error.message || 'No se pudo cambiar el estado.');
+        button.disabled = false;
+      }
+    });
 
     document.getElementById('detail-cc-edit')?.addEventListener('click', () => {
       detailModal.close();
