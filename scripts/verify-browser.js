@@ -8,6 +8,7 @@ import puppeteer from 'puppeteer-core';
 import { virtualExpenses } from '../api_lib/financial-plans.js';
 import { planMonth, rollingMonths } from '../shared/financial-model.js';
 import { sharedBalance } from '../shared/finance.js';
+import { valuePortfolio } from '../shared/portfolio-valuation.js';
 
 const user={id:'11111111-1111-4111-8111-111111111111',email:'qa@example.test',aud:'authenticated',role:'authenticated',user_metadata:{full_name:'QA'}};
 const account={id_cuenta_principal:'QA',nombre:'QA',activa:true,es_predeterminada:true,modulo_tarjetas_activo:true,modulo_cc_activo:true,modulo_ahorro_activo:true,modulo_inversiones_activo:true};
@@ -30,6 +31,15 @@ const csp=JSON.parse(fs.readFileSync('vercel.json')).headers[0].headers.find(h=>
 const paymentRequests=[];
 const sharedRequests=[];
 const plans={},actualPlans={};const planRequests=[];const brokerRequests=[];const confirmationRequests=[];
+const openingRequests=[];
+const initialRows=new Map();
+function renderOpeningFixture(){
+  const rows=[...initialRows.values()];
+  fixtures.getPortfolio={success:true,...valuePortfolio(rows,{},1000),portfolio:rows.map(r=>({
+    id_operacion:r.id_inversion_mov,fecha:r.fecha,ticker:r.ticker,moneda:r.moneda,broker:r.broker,tipo_op:r.tipo_operacion,
+    cantidad:r.cantidad_nominales,valorReferencia:r.valor_referencia,costoHistorico:r.costo_historico
+  }))};
+}
 const server=http.createServer((req,res)=>{
  res.setHeader('Content-Security-Policy',csp);
  if(['/api/getFinancialPlan','/api/admin_saveFinancialPlan','/api/admin_confirmPlannedExpense'].includes(req.url)) {
@@ -46,7 +56,23 @@ const server=http.createServer((req,res)=>{
  }
  if(req.url==='/api/createInversion' && req.method==='POST') {
   let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
-   brokerRequests.push(JSON.parse(raw));res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true}));
+   const body=JSON.parse(raw);
+   brokerRequests.push(body);
+   if(body.tipoOp==='POSICION_INICIAL'){
+     openingRequests.push(body);
+     const id=body.id||'INI_11111111-1111-4111-8111-111111111111';
+     initialRows.set(id,{id_inversion_mov:id,fecha:body.fecha,moneda:body.moneda,ticker:body.ticker,broker:body.broker,tipo_operacion:body.tipoOp,
+       cantidad_nominales:Number(body.cantidad),valor_referencia:Number(body.valorReferencia),costo_historico:null,importe_total_ars:null});
+     renderOpeningFixture();
+   }
+   res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true}));
+  });return;
+ }
+ if(req.url==='/api/deleteInversion' && req.method==='POST'){
+  let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
+   const [body]=JSON.parse(raw);openingRequests.push(body);
+   initialRows.delete(body.id);renderOpeningFixture();
+   res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true}));
   });return;
  }
  if(['/api/updateConsumoCC','/api/updateConsumoCCSettlement'].includes(req.url) && req.method==='POST') {
@@ -526,6 +552,43 @@ try {
  await click('#modal-inv-transferencia .modal-confirm');
  await page.waitForFunction(()=>!document.querySelector('#modal-inv-transferencia.modal-open'));
  assert.equal(brokerRequests.at(-1).tipoOp,'RETIRO');assert.equal(brokerRequests.at(-1).importe,50);
+
+ // Opening inventory is not a purchase, leaves cash unchanged, and displays no invented P&L.
+ await click('#nav-btn-dashboard');await page.waitForNetworkIdle();
+ const netBeforeOpening=await page.$eval('#dash-saldo-card',el=>el.textContent);
+ await page.setViewport({width:390,height:844});await openNavigation(390);await click('#tab-btn-inversiones');
+ await click('#inv-btn-posicion-inicial');await page.waitForSelector('#modal-inv-posicion-inicial.modal-open');
+ assert.equal(await page.$eval('#modal-inv-posicion-inicial .modal-dialog',el=>el.getBoundingClientRect().width<=innerWidth),true);
+ await page.$eval('#inv-inicial-fecha',el=>el.value='2026-01-05');
+ await page.type('#inv-inicial-broker','Broker Test');
+ await page.type('#inv-inicial-ticker','QAOPEN');
+ await page.select('#inv-inicial-moneda','USD');
+ await page.type('#inv-inicial-cantidad','27');
+ await page.type('#inv-inicial-valor','45.75');
+ await click('#modal-inv-posicion-inicial .modal-confirm');
+ await page.waitForFunction(()=>document.querySelector('#inv-operaciones-list')?.textContent.includes('QAOPEN'));
+ assert.equal(openingRequests.at(-1).tipoOp,'POSICION_INICIAL');assert.equal(openingRequests.at(-1).idCuenta,'QA');
+ assert.equal(openingRequests.at(-1).costoHistorico,'');
+ assert.match(await page.$eval('#inv-kpi-val-result',el=>el.textContent),/costo histórico/i);
+ assert.match(await page.$eval('#inv-moneyflow-summary',el=>el.textContent),/Compras:.*0,00/);
+ assert.match(await page.$eval('#inv-activos-cartera-list',el=>el.textContent),/QAOPEN.*Broker Test.*Referencia al/s);
+ await click('#inv-tab-compras');
+ assert.doesNotMatch(await page.$eval('#inv-operaciones-list',el=>el.textContent),/QAOPEN/);
+ await click('#inv-tab-iniciales');
+ assert.match(await page.$eval('#inv-operaciones-list',el=>el.textContent),/QAOPEN.*45,75/s);
+ await click('.inv-btn-edit-opening');await page.waitForSelector('#modal-inv-posicion-inicial.modal-open');
+ await page.$eval('#inv-inicial-valor',el=>el.value='49.00');
+ await click('#modal-inv-posicion-inicial .modal-confirm');
+ await page.waitForFunction(()=>document.querySelector('#inv-operaciones-list')?.textContent.includes('49,00'));
+ assert.equal(openingRequests.at(-1).id,'INI_11111111-1111-4111-8111-111111111111');
+ await page.setViewport({width:1440,height:960});await openNavigation(1440);await click('#nav-btn-dashboard');await page.waitForNetworkIdle();
+ assert.equal(await page.$eval('#dash-saldo-card',el=>el.textContent),netBeforeOpening);
+ await click('#tab-btn-inversiones');await page.waitForSelector('#inv-operaciones-list .inv-btn-delete');
+ await click('#inv-operaciones-list .inv-btn-delete');
+ await click('#modal-inv-del-confirm .modal-confirm');
+ await page.waitForFunction(()=>!document.querySelector('#inv-operaciones-list .inv-btn-edit-opening'));
+ assert.equal(openingRequests.at(-1).idCuenta,'QA');
+ console.log('PASS: mobile opening position, independent cost/valuation, edit/remove, no budget impact.');
 
  // Shared expenses: save an existing 0% split, then mark and reopen it independently.
  const sharedRow={id_consumo_cc:'QA-SHARED',fecha:'2026-10-10',descripcion:'Reintegro de prueba',

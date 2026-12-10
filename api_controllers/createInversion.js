@@ -1,6 +1,6 @@
 import { CASH_ROUTES } from '../shared/financial-model.js';
 import { inputError } from '../api_lib/validation.js';
-import { holdings } from '../shared/finance.js';
+import { investmentOperations, OPENING_KIND, readOpeningPositions, saveOpeningPosition, validateInvestmentChronology } from '../api_lib/opening-positions.js';
 import { bookingRate } from '../api_lib/exchange.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 import { resolveUserCuenta } from '../api_lib/auth.js';
@@ -32,6 +32,10 @@ export default async function handler(req, res) {
     }
 
     const { tipoOp, fecha, moneda = 'ARS' } = operacionData;
+    if (tipoOp===OPENING_KIND) {
+      const id=await saveOpeningPosition(supabase,idCuenta,userId,{...operacionData,moneda});
+      return res.status(200).json({success:true,data:{id_operacion:id}});
+    }
     if (!['COMPRA','VENTA','FONDEO','RETIRO'].includes(tipoOp)) throw inputError('Tipo de operación inválido.');
     if (tipoOp === 'FONDEO' || tipoOp === 'RETIRO') {
       const importe = Number(operacionData.importe);
@@ -70,6 +74,22 @@ export default async function handler(req, res) {
     const idInversion = 'INV_' + crypto.randomUUID();
     const idMovimiento = crypto.randomUUID();
     
+    const invRow = {
+      id_inversion_mov: idInversion,
+      id_movimiento_origen: idMovimiento,
+      id_cuenta_principal: idCuenta,
+      user_id: userId,
+      ticker: ticker,
+      fecha: fecha,
+      tipo_operacion: tipoOp,
+      moneda: moneda,
+      cantidad_nominales: cantidad,
+      precio_compra: precio,
+      importe_total_ars: importe_total_ars
+    };
+
+    const [existing,{positions}]=await Promise.all([investmentOperations(supabase,idCuenta,userId),readOpeningPositions(supabase,idCuenta,userId)]);
+    validateInvestmentChronology(positions,[...existing,invRow]);
     const movResult = await supabase.from('movimientos').insert({
       id_movimiento: idMovimiento,
       id_cuenta_principal: idCuenta,
@@ -85,22 +105,6 @@ export default async function handler(req, res) {
     });
     if (movResult.error) throw movResult.error;
     
-    const invRow = {
-      id_inversion_mov: idInversion,
-      id_movimiento_origen: idMovimiento,
-      id_cuenta_principal: idCuenta,
-      user_id: userId,
-      ticker: ticker,
-      fecha: fecha,
-      tipo_operacion: tipoOp,
-      moneda: moneda,
-      cantidad_nominales: cantidad,
-      precio_compra: precio,
-      importe_total_ars: importe_total_ars
-    };
-    
-    const {data:existing}=await supabase.from('inversiones_movimientos').select('*').eq('id_cuenta_principal',idCuenta).eq('user_id',userId);
-    try { holdings([...existing,invRow]); }catch(e){e.status=400;throw e;}
     const invResult = await supabase.from('inversiones_movimientos').insert(invRow);
     if (invResult.error) throw invResult.error;
     
