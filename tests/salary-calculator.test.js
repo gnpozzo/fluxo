@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { calculateSalary, parseSalaryNumber } from '../shared/salary-calculator.js';
+import { calculateSalary, calculateVacationBonus, normalizeSalaryPreset, parseSalaryNumber } from '../shared/salary-calculator.js';
 
 const base = {
   salary: 1000, seniorityRate: 10, meals: 100, agreementExtra: 50, association: 40,
@@ -85,4 +85,38 @@ test('cap keeps full pay up to and including the limit and caps only the excess 
     assert.equal(result.remunerative.salary, salary);
     assert.equal(result.deductions.pension, expectedBase * 0.11);
   }
+});
+
+
+test('December raise can use an October receipt instead of the current November receipt', () => {
+  const first = {
+    effectiveMonth: '2026-12', increase: 4,
+    basis: { kind: 'manual', month: '2026-10', amounts: { salary: 900, seniority: 90, meals: 80, agreementExtra: 25 } },
+  };
+  const { stages } = calculateSalary(base, [first, { effectiveMonth: '2027-01', increase: 4 }], { receiptMonth: '2026-11' });
+  assert.equal(stages[0].effectiveMonth, '2026-12');
+  assert.equal(stages[0].basisMonth, '2026-10');
+  assert.equal(stages[0].remunerative.salary, 1036);
+  assert.equal(cents(stages[0].grossIncreaseThisStage), 4380);
+  assert.equal(stages[1].basisMonth, '2026-11');
+  assert.equal(stages[1].remunerative.salary, 1076);
+  const previous = calculateSalary(base, [first, { effectiveMonth: '2027-01', increase: 4, basis: { kind: 'previous', index: 0 } }], { receiptMonth: '2026-11' });
+  assert.equal(cents(previous.stages[1].remunerative.salary), 107744);
+  assert.throws(() => calculateSalary(base, [{ ...first, effectiveMonth: '2026-09' }], { receiptMonth: '2026-11' }), /mes de aplicación/);
+  assert.throws(() => calculateSalary(base, [{ ...first, basis: { ...first.basis, month: '2027-01' } }], { receiptMonth: '2026-11' }), /no puede ser posterior/);
+});
+
+test('vacation adds only the difference between vacation and ordinary pay for the same days', () => {
+  assert.deepEqual(calculateVacationBonus(300000, 14), { vacationPay: 168000, ordinaryPay: 140000, grossBonus: 28000 });
+  assert.equal(calculateVacationBonus(300000, 0).grossBonus, 0);
+  assert.throws(() => calculateVacationBonus(300000, 4.5), /entera/);
+  assert.throws(() => calculateVacationBonus(0, 14), /base remunerativa/);
+});
+
+test('private preset whitelists numeric settlement fields, excludes identifying or extra data', () => {
+  const preset = normalizeSalaryPreset({ month: '2026-11', base: { ...base, incomeTax: -15, id: 'not-stored' }, useCap: true, foreignId: 'not-stored' });
+  assert.equal(preset.base.incomeTax, -15);
+  assert.equal(preset.base.id, undefined);
+  assert.equal(preset.foreignId, undefined);
+  assert.throws(() => normalizeSalaryPreset({ month: '2026-13', base, useCap: true }), /mes/);
 });

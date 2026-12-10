@@ -32,6 +32,7 @@ const paymentRequests=[];
 const sharedRequests=[];
 const plans={},actualPlans={};const planRequests=[];const brokerRequests=[];const confirmationRequests=[];
 const openingRequests=[];
+let mockSalaryBase=null; const salaryWrites=[];
 const initialRows=new Map();
 function renderOpeningFixture(){
   const rows=[...initialRows.values()];
@@ -42,6 +43,15 @@ function renderOpeningFixture(){
 }
 const server=http.createServer((req,res)=>{
  res.setHeader('Content-Security-Policy',csp);
+ if(req.url==='/api/getSalaryCalculatorBase' && req.method==='GET'){
+   res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true,preset:mockSalaryBase}));return;
+ }
+ if(req.url==='/api/admin_saveSalaryCalculatorBase' && req.method==='POST'){
+   let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
+     mockSalaryBase=JSON.parse(raw).preset;salaryWrites.push(mockSalaryBase);
+     res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true}));
+   });return;
+ }
  if(['/api/getFinancialPlan','/api/admin_saveFinancialPlan','/api/admin_confirmPlannedExpense'].includes(req.url)) {
   let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
    const body=JSON.parse(raw),currency=body.moneda||'ARS';
@@ -503,6 +513,22 @@ try {
  await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+2);
  assert.ok(await page.$eval('.salary-tables',el=>el.clientWidth>0&&el.getBoundingClientRect().right<=innerWidth+2&&getComputedStyle(el).overflowX==='auto'),'receipt table stays inside the mobile viewport and can scroll locally');
  await page.screenshot({path:'.audit.local/salary-mobile.png'});
+ await page.$eval('[data-salary-receipt-month]',el=>{el.value='2026-11';el.dispatchEvent(new Event('change',{bubbles:true}));});
+ await page.$eval('[data-salary-effective]',el=>{el.value='2026-12';el.dispatchEvent(new Event('input',{bubbles:true}));});
+ await page.select('[data-salary-basis]','manual');
+ await page.$eval('[data-salary-basis-month]',el=>{el.value='2026-10';el.dispatchEvent(new Event('input',{bubbles:true}));});
+ await page.type('[data-salary-basis-amount="salary"]','900');
+ await page.waitForFunction(()=>document.querySelector('.salary-metrics')?.textContent.includes('octubre de 2026'));
+ await page.type('[data-vacation-days]','15');
+ await page.waitForFunction(()=>document.querySelector('.salary-vacation-result')?.textContent.includes('129,00'));
+ assert.equal(salaryWrites.length,0,'typing must not save');
+ await click('.salary-save-base');
+ await page.waitForFunction(()=>document.querySelector('.salary-save-status')?.textContent.includes('Recibo base guardado'));
+ assert.equal(mockSalaryBase.month,'2026-11');
+ assert.equal(mockSalaryBase.base.salary,1000);
+ await click('.salary-delete-base');
+ await page.waitForFunction(()=>document.querySelector('.salary-save-status')?.textContent.includes('Se quitó'));
+ assert.equal(mockSalaryBase,null);
  await click('.salary-reset');
  assert.equal(await page.$eval('.salary-output',el=>el.hidden),true);
  await click('#salary-calculator > summary');

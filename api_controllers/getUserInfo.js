@@ -1,3 +1,4 @@
+import { SALARY_PRESET_KEY } from '../shared/salary-calculator.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 
 export default async function handler(req, res) {
@@ -24,7 +25,10 @@ export default async function handler(req, res) {
       if (profile) {
         if (profile.nombre) metadata.full_name = profile.nombre;
         if (profile.avatar_url) metadata.avatar_url = profile.avatar_url;
-        if (profile.preferencias) metadata.preferencias = profile.preferencias;
+        if (profile.preferencias) {
+          const { [SALARY_PRESET_KEY]: _salaryBase, ...publicPrefs } = profile.preferencias;
+          metadata.preferencias = publicPrefs;
+        }
       }
     } catch (_) {}
 

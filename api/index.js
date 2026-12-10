@@ -1,3 +1,4 @@
+import { salaryCalculatorBase } from '../api_controllers/salaryCalculatorBase.js';
 import getFinancialPlan from '../api_controllers/getFinancialPlan.js';
 import admin_confirmPlannedExpense from '../api_controllers/admin_confirmPlannedExpense.js';
 import admin_saveFinancialPlan from '../api_controllers/admin_saveFinancialPlan.js';
@@ -64,6 +65,8 @@ async function dispatch(req, res) {
     const endpoint = req.query?.endpoint || req.url.split('?')[0].split('/').pop();
     
     switch(endpoint) {
+      case 'getSalaryCalculatorBase': return await salaryCalculatorBase(req,res);
+      case 'admin_saveSalaryCalculatorBase': return await salaryCalculatorBase(req,res,true);
       case 'getFinancialPlan': return await getFinancialPlan(req,res);
       case 'admin_confirmPlannedExpense': return await admin_confirmPlannedExpense(req,res);
       case 'admin_saveFinancialPlan': return await admin_saveFinancialPlan(req,res);
@@ -137,6 +140,7 @@ async function dispatch(req, res) {
 export default async function handler(req,res) {
   const endpoint=(req.query?.endpoint || req.url.split('?')[0].split('/').pop()).replace(/^api_/,'');
   req.query={...req.query,endpoint};
+  if (endpoint === 'getSalaryCalculatorBase' || endpoint === 'admin_saveSalaryCalculatorBase') res.setHeader('Cache-Control', 'no-store');
   try {
     const publicEndpoints=['getConfig','telegramWebhook','sendReminders'];
     if (!publicEndpoints.includes(endpoint) && !await authenticateUser(req,res)) return;

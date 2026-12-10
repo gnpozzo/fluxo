@@ -1,4 +1,5 @@
-﻿import { getSupabaseClient } from '../api_lib/supabase.js';
+import { SALARY_PRESET_KEY } from '../shared/salary-calculator.js';
+import { getSupabaseClient } from '../api_lib/supabase.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
@@ -11,14 +12,17 @@ export default async function handler(req, res) {
     const updates = (payload && typeof payload === 'object') ? (payload.preferencias || payload) : {};
 
     // Get current preferences
-    const { data: perfil } = await supabase
+    const { data: perfil, error: profileError } = await supabase
       .from('perfiles_usuario')
       .select('preferencias')
       .eq('id', userId)
       .maybeSingle();
 
+    if (profileError) throw profileError;
     const currentPrefs = (perfil && typeof perfil.preferencias === 'object' && perfil.preferencias) ? perfil.preferencias : {};
-    const newPrefs = { ...currentPrefs, ...updates };
+    const { [SALARY_PRESET_KEY]: _ignore, ...allowed } = updates;
+    const newPrefs = { ...currentPrefs, ...allowed };
+    const { [SALARY_PRESET_KEY]: _salaryBase, ...otherPrefs } = newPrefs;
 
     const { data, error } = await supabase
       .from('perfiles_usuario')
@@ -32,7 +36,7 @@ export default async function handler(req, res) {
 
     if (error) throw error;
 
-    return res.status(200).json({ success: true, preferencias: newPrefs });
+    return res.status(200).json({ success: true, preferencias: otherPrefs });
   } catch (err) {
     console.error('[API -> admin_saveUserPreferences]', err.message);
     return res.status(err.status || 500).json({ success: false, error: err.status ? err.message : 'No se pudo completar la operación.' });

@@ -150,3 +150,10 @@ button, input, select, textarea { font-family: var(--font-ui); font-size: var(--
 @media(max-width:700px) {
   .salary-add,.salary-remove,.salary-reset { min-height:44px; }
 }
+.salary-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+.salary-month { margin:12px 0; max-width:300px; }
+.salary-manual { margin:12px 0 4px; }
+.salary-manual[hidden],.salary-delete-base[hidden] { display:none; }
+.salary-vacation { padding-top:12px; margin-top:16px; border-top:1px solid var(--borde); min-width:0; }
+.salary-vacation h3 { font-size:var(--text-title); margin:0; }
+.salary-vacation-result { margin-top:12px; }
