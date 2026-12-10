@@ -115,3 +115,38 @@ button, input, select, textarea { font-family: var(--font-ui); font-size: var(--
 
 .planning-entry[data-scenario-row] {grid-template-columns:minmax(0,1fr) minmax(100px,.5fr) 80px auto;}
 @media(max-width:700px){.planning-entry[data-scenario-row]{grid-template-columns:minmax(0,1fr) 80px;}.planning-entry[data-scenario-row] input[type=text]{grid-column:1/-1;}}
+
+/* Salary calculator inside Simulador */
+.salary-calculator { margin-bottom:var(--panel-gap); min-width:0; }
+.salary-calculator > summary { cursor:pointer; padding:4px 0; line-height:1.45; }
+.salary-calculator > summary strong { font-size:var(--text-title); }
+.salary-calculator > summary span { display:block; color:var(--texto-2); font-size:var(--text-caption); margin-top:3px; }
+.salary-content { padding-top:12px; }
+.salary-form,.salary-groups,.salary-stage-list,.salary-results { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.salary-form section,.salary-stage,.salary-fields,.salary-results,.salary-output,.salary-detail { min-width:0; }
+.salary-form h3,.salary-results h3 { font-size:var(--text-title); margin:0; }
+.salary-fields,.salary-stage { border:1px solid var(--borde); border-radius:12px; padding:10px 12px 12px; margin:0; }
+.salary-fields legend,.salary-stage legend { padding:0 5px; font-weight:600; }
+.salary-stage { background:var(--superficie); }
+.salary-grid,.salary-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 180px),1fr)); gap:12px; }
+.salary-grid label { display:grid; gap:5px; min-width:0; font-size:var(--text-caption); }
+.salary-grid .input { width:100%; min-width:0; }
+.salary-advanced,.salary-detail { margin-top:10px; }
+.salary-advanced > summary,.salary-detail > summary { cursor:pointer; padding:8px 0; }
+.salary-advanced .salary-groups { margin:4px 0; }
+.salary-check { display:flex; align-items:center; gap:8px; margin:8px 0; }
+.salary-cap-grid { max-width:300px; }
+.salary-add,.salary-remove,.salary-reset { margin-top:8px; justify-self:start; }
+.salary-results { margin-top:16px; padding-top:12px; border-top:1px solid var(--borde); }
+.salary-status:empty { display:none; }
+.salary-metrics > div { display:grid; gap:4px; min-width:0; border:1px solid var(--borde); border-radius:12px; padding:10px; }
+.salary-metrics strong { font-size:var(--text-title); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.salary-metrics span { color:var(--texto-2); font-size:var(--text-caption); overflow-wrap:anywhere; }
+.salary-tables { width:100%; min-width:0; overflow-x:auto; }
+.salary-table { margin-bottom:16px; }
+.salary-table caption { font-weight:600; text-align:left; padding:8px 10px; }
+.salary-table tr.salary-total { font-weight:700; }
+.salary-fields[hidden],.salary-output[hidden] { display:none; }
+@media(max-width:700px) {
+  .salary-add,.salary-remove,.salary-reset { min-height:44px; }
+}

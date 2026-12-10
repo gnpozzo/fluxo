@@ -478,6 +478,38 @@ try {
  await page.setViewport({width:1440,height:960});await openNavigation(1440);
  await click('#tab-btn-planificacion');await page.waitForNetworkIdle();
  await page.waitForSelector('.planning-metrics');
+
+ // Salary calculator is independent of the cash-flow scenario and sends no API mutations.
+ const countPlanWrites=planRequests.length;
+ const countLedgerWrites=confirmationRequests.length;
+ await click('#salary-calculator > summary');
+ await page.type('[data-salary-base="salary"]','1.000,00');
+ await page.type('[data-salary-base="seniorityRate"]','10');
+ await page.type('[data-salary-base="meals"]','100');
+ await page.type('[data-salary-base="agreementExtra"]','50');
+ await page.type('[data-salary-base="association"]','40');
+ for(const input of await page.$$('[data-salary-increase]')) await input.type('4');
+ assert.deepEqual(await page.$$eval('[data-salary-net]',nodes=>nodes.map(node=>node.textContent.replace(/[^0-9,]/g,''))),['1070,70','1112,20','1153,70']);
+ await click('.salary-cap-settings > summary');
+ assert.equal(await page.$eval('[data-salary-cap]',el=>el.checked),true);
+ assert.match(await page.$eval('[data-salary-base="contributionCap"]',el=>el.value),/4\.967\.183,95/);
+ await page.select('.salary-cap-settings [data-salary-cap-reference]','4861685.38');
+ assert.match(await page.$eval('[data-salary-base="contributionCap"]',el=>el.value),/4\.861\.685,38/);
+ await click('.salary-detail > summary');
+ await page.waitForSelector('.salary-detail[open] .salary-tables',{visible:true});
+ assert.ok((await page.$eval('.salary-tables',el=>el.textContent)).includes('Base de jubilación complementaria'));
+ await page.setViewport({width:390,height:844});
+ await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+ await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+2);
+ assert.ok(await page.$eval('.salary-tables',el=>el.clientWidth>0&&el.getBoundingClientRect().right<=innerWidth+2&&getComputedStyle(el).overflowX==='auto'),'receipt table stays inside the mobile viewport and can scroll locally');
+ await page.screenshot({path:'.audit.local/salary-mobile.png'});
+ await click('.salary-reset');
+ assert.equal(await page.$eval('.salary-output',el=>el.hidden),true);
+ await click('#salary-calculator > summary');
+ assert.equal(planRequests.length,countPlanWrites);
+ assert.equal(confirmationRequests.length,countLedgerWrites);
+ await page.setViewport({width:1440,height:960});
+
  await page.evaluate(()=>{window._appCategorias=[{id_categoria:'FOOD',nombre:'Alimentos',tipo_mov:'EGRESO'}];});
  await click('.planning-edit');await page.waitForSelector('#modal-financial-plan.modal-open');
  await page.$eval('#modal-financial-plan input[name=income]',el=>el.value='1000');
