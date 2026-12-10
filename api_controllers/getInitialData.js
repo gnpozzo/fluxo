@@ -1,3 +1,4 @@
+import { SALARY_PRESET_KEY } from '../shared/salary-calculator.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 
 export default async function handler(req, res) {
@@ -74,6 +75,7 @@ export default async function handler(req, res) {
         return { ...c, ...custom };
       });
 
+    const { [SALARY_PRESET_KEY]: _salaryBase, ...bootPreferences } = prefs;
     return res.status(200).json({
       success: true,
       cuentas: cuentas,
@@ -82,7 +84,7 @@ export default async function handler(req, res) {
       tarjetas: tarjetasRes.data || [],
       subcuentas: subcuentas,
       usuarios_cc: usuariosCc,
-      preferencias: prefs
+      preferencias: bootPreferences
     });
   } catch (err) {
     console.error('[API -> getInitialData Error]', err.message);
