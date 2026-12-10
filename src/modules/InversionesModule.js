@@ -1,3 +1,4 @@
+import { todayArgentina } from '../../shared/finance.js';
 import { chartFont } from '../core/DesignSystem.js';
 import { ChartFilters, monthKey, movementDimensions, filteredEvolution } from '../core/ChartFilters.js';
 'use strict';
@@ -8,6 +9,8 @@ import { ChartFilters, monthKey, movementDimensions, filteredEvolution } from '.
    ============================================================ */
 
 import Chart from 'chart.js/auto';
+
+const OPENING_KIND = 'POSICION_INICIAL';
 
 // --- SECCIÓN 0: CLASE InversionesModule ---
 
@@ -26,6 +29,7 @@ export class InversionesModule extends BaseModule {
   #portfolioData      = null;
   #flowPeriod         = '6M'; // '6M' | '12M' | 'YTD'
   #cashModal = null;
+  #openingModal = null;
   #tipoFiltro         = 'ALL'; // 'ALL' | 'COMPRA' | 'VENTA'
   #busqueda           = '';
   #chartInstance      = null;
@@ -92,6 +96,14 @@ export class InversionesModule extends BaseModule {
 
     this.#portfolioData = data;
     const { kpis, portfolio } = data;
+    const showUsd=App.Store.globalCurrency==='USD' && Object.hasOwn(kpis,'valorActualUsd');
+    const value=showUsd ? kpis.valorActualUsd : kpis.valorActual;
+    const cost=showUsd ? kpis.costoTotalUsd : kpis.costoTotal;
+    const profit=showUsd ? kpis.gananciaTotalUsd : kpis.gananciaTotal;
+    const percent=showUsd ? kpis.rendimientoPorcUsd : kpis.rendimientoPorc;
+    const fmt=showUsd ? n=>App.Utils.formatearMonedaNativa(n,'USD') : App.Utils.formatearMoneda;
+    const costLabel=cost==null ? 'Sin costo histórico completo' : fmt(cost);
+    const profitLabel=cost==null ? 'Falta costo histórico' : 'Sin cotización';
     const transferLog = document.getElementById('inv-transfer-log');
     if (transferLog) {
       const recent = (data.transferencias || []).filter(t=>String(t.fecha).slice(0,7)===App.Store.mes);
@@ -105,30 +117,30 @@ export class InversionesModule extends BaseModule {
     // Scorecard 1: Valor actual
     const valValorEl = document.getElementById('inv-kpi-val-valor');
     const subValorEl = document.getElementById('inv-kpi-sub-valor');
-    if (valValorEl) valValorEl.textContent = kpis.valorActual===null?'Sin cotización':App.Utils.formatearMoneda(kpis.valorActual);
-    if (subValorEl) subValorEl.textContent = `Costo invertido: ${App.Utils.formatearMoneda(kpis.costoTotal)}`;
+    if (valValorEl) valValorEl.textContent = value==null?'Sin cotización':fmt(value);
+    if (subValorEl) subValorEl.textContent = kpis.usaReferencia ? `Incluye valores de referencia · ${cost==null?costLabel:`Costo invertido: ${costLabel}`}` : `Costo invertido: ${costLabel}`;
 
     // Scorecard 2: Costo Total
     const valCostoEl = document.getElementById('inv-kpi-val-costo');
-    if (valCostoEl) valCostoEl.textContent = App.Utils.formatearMoneda(kpis.costoTotal);
+    if (valCostoEl) valCostoEl.textContent = costLabel;
 
     // Scorecard 3: Ganancia P&L
     const valResultEl = document.getElementById('inv-kpi-val-result');
     const pillResultEl = document.getElementById('inv-kpi-pill-result');
     const subResultEl = document.getElementById('inv-kpi-sub-result');
-    const ganancia = Number(kpis.gananciaTotal || 0);
-    const rend = Number(kpis.rendimientoPorc || 0);
+    const ganancia = Number(profit || 0);
+    const rend = Number(percent || 0);
 
     if (valResultEl) {
-      valResultEl.textContent = kpis.gananciaTotal===null?'Sin cotización':App.Utils.formatearMoneda(ganancia);
+      valResultEl.textContent = profit==null?profitLabel:fmt(ganancia);
       valResultEl.style.color = ganancia > 0 ? 'var(--verde)' : (ganancia < 0 ? 'var(--rojo)' : 'var(--texto)');
     }
     if (pillResultEl) {
       pillResultEl.className = 'finset-trend-pill ' + (ganancia >= 0 ? 'trend-up' : 'trend-down');
-      pillResultEl.innerHTML = kpis.gananciaTotal===null?'Sin cotización':`<span>${ganancia >= 0 ? '+' : ''}${rend.toFixed(2)}%</span>`;
+      pillResultEl.innerHTML = percent==null?'—':`<span>${ganancia >= 0 ? '+' : ''}${rend.toFixed(2)}%</span>`;
     }
     if (subResultEl) {
-      subResultEl.textContent = kpis.gananciaTotal===null?'Valuación pendiente de cotizaciones verificables':(ganancia >= 0 ? 'Rendimiento positivo acumulado' : 'Rendimiento negativo acumulado');
+      subResultEl.textContent = profit==null?'No se estiman ganancias con datos faltantes':(ganancia >= 0 ? 'Rendimiento positivo acumulado' : 'Rendimiento negativo acumulado');
     }
 
     // Side Panel: Rendimiento Global % & FX
@@ -136,7 +148,7 @@ export class InversionesModule extends BaseModule {
     const sideFillRendEl = document.getElementById('inv-side-rend-progress-fill');
     const sidePillRendEl = document.getElementById('inv-side-pill-rend');
     if (sideRendEl) {
-      sideRendEl.textContent = `${rend >= 0 ? '+' : ''}${rend.toFixed(2)}%`;
+      sideRendEl.textContent = percent==null?'—':`${rend >= 0 ? '+' : ''}${rend.toFixed(2)}%`;
       sideRendEl.style.color = rend >= 0 ? 'var(--verde)' : 'var(--rojo)';
     }
     if (sideFillRendEl) {
@@ -163,7 +175,7 @@ export class InversionesModule extends BaseModule {
         window.App?.Gemini?.consultarInstrumento?.({
           symbol: 'PORTFOLIO',
           name: 'Mi Portafolio Global',
-          price: App.Utils.formatearMoneda(kpis.valorActual),
+          price: fmt(value),
           tipo: 'PORTFOLIO'
         });
       };
@@ -659,6 +671,7 @@ export class InversionesModule extends BaseModule {
                   <button class="dh-tab-btn active" data-filter="ALL" id="inv-tab-all">Todos</button>
                   <button class="dh-tab-btn" data-filter="COMPRA" id="inv-tab-compras">Compras</button>
                   <button class="dh-tab-btn" data-filter="VENTA" id="inv-tab-ventas">Ventas</button>
+                  <button class="dh-tab-btn" data-filter="POSICION_INICIAL" id="inv-tab-iniciales">Iniciales</button>
                 </div>
 
                 <!-- Buscador -->
@@ -667,6 +680,7 @@ export class InversionesModule extends BaseModule {
                   <input type="text" id="inv-search-input" placeholder="Buscar ticker..." class="finset-search-input" style="width:110px;">
                 </div>
 
+                <button type="button" class="btn btn-outline btn-sm" id="inv-btn-posicion-inicial">Posición inicial</button>
                 <!-- Botón Contextual Primario -->
                 <button class="btn btn-primary btn-sm" id="inv-btn-nuevo" style="display:inline-flex;align-items:center;gap:6px;">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -860,9 +874,10 @@ export class InversionesModule extends BaseModule {
     }
     // 3. Obligaciones Negociables (ONs)
     const KNOWN_ONS = ['YCA6O', 'YFC2O', 'TLC1O', 'IRCFO', 'MRCEO', 'CP17O', 'MGC9O', 'CS38O', 'VSC3O', 'RUC5O', 'ON'];
-    if (KNOWN_ONS.includes(t) || /^(YC|YF|TL|IR|MR|CS|CP|RU|TE|BA|VT)[A-Z0-9]{2,4}/.test(t) || t.endsWith('O')) {
+    if (KNOWN_ONS.includes(t) || /^(YC|YM|YF|TL|IR|MR|CS|CP|RU|TE|BA|VT)[A-Z0-9]{2,4}/.test(t) || t.endsWith('O')) {
       return 'Obligaciones Negociables';
     }
+    if (/^(ESTRA|FCI)[0-9]/.test(t)) return 'Fondos Comunes';
     // 4. Criptomonedas
     if (['BTC', 'ETH', 'USDT', 'USDC', 'SOL', 'ADA', 'BNB', 'DAI'].includes(t)) {
       return 'Criptomonedas';
@@ -898,19 +913,21 @@ export class InversionesModule extends BaseModule {
     const contextTickers = new Set(operations.map(p=>p.ticker));
     const activos = this.#calcularTenenciasActivas().filter(a=>!(this.#cross.has('mes') || this.#cross.has('tipo')) || contextTickers.has(a.ticker));
     const mapTipos = {};
+    const nativeUsd=App.Store.globalCurrency==='USD' && Object.hasOwn(this.#portfolioData?.kpis || {},'valorActualUsd');
+    const fmt=nativeUsd ? n=>App.Utils.formatearMonedaNativa(n,'USD') : App.Utils.formatearMoneda;
 
     activos.forEach(a => {
       const tipo = a.tipoInstrumento || 'Otros Activos';
-      mapTipos[tipo] = (mapTipos[tipo] || 0) + a.valorActualArs;
+      mapTipos[tipo] = (mapTipos[tipo] || 0) + ((nativeUsd?a.valorActualUsd:a.valorActualArs) || 0);
     });
 
     const activeEntries = Object.entries(mapTipos).sort((a, b) => b[1] - a[1]);
     const labels = activeEntries.map(([k]) => k);
-    const dataVals = activeEntries.map(([_, v]) => Math.round(v));
+    const dataVals = activeEntries.map(([_, v]) => Math.round(v*100)/100);
     const total = dataVals.reduce((a, b) => a + b, 0);
 
     const centerValEl = document.getElementById('inv-donut-center-val');
-    if (centerValEl) centerValEl.textContent = App.Utils.formatearMoneda(dataVals.reduce((sum,value,i)=>sum+(!this.#cross.has('activo') || this.#cross.selected('activo',labels[i]) ? value : 0),0));
+    if (centerValEl) centerValEl.textContent = fmt(dataVals.reduce((sum,value,i)=>sum+(!this.#cross.has('activo') || this.#cross.selected('activo',labels[i]) ? value : 0),0));
 
     const legendEl = document.getElementById('inv-categories-legend');
     const PALETTE = ['#3B82F6', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#84CC16', '#6366F1'];
@@ -939,7 +956,7 @@ export class InversionesModule extends BaseModule {
             </div>
             <div class="fintech-legend-right">
               <span class="fintech-legend-pct">${pct}%</span>
-              <span class="fintech-legend-amount" style="color: var(--texto); font-weight: 600;">${App.Utils.formatearMoneda(val)}</span>
+              <span class="fintech-legend-amount" style="color: var(--texto); font-weight: 600;">${fmt(val)}</span>
             </div>
           </div>
         `;
@@ -973,7 +990,7 @@ export class InversionesModule extends BaseModule {
           legend: { display: false },
           tooltip: {
             callbacks: {
-              label: (item) => ` ${item.label}: ${App.Utils.formatearMoneda(item.raw)} (${((item.raw / total) * 100).toFixed(1)}%)`
+              label: (item) => ` ${item.label}: ${fmt(item.raw)} (${((item.raw / total) * 100).toFixed(1)}%)`
             }
           }
         },
@@ -1028,9 +1045,14 @@ export class InversionesModule extends BaseModule {
 
     container.innerHTML = activos.map(a => {
       const badgeCls = BADGES[a.tipoInstrumento] || 'badge-all';
-      const plSign = a.gananciaArs >= 0 ? '+' : '';
-      const plColor = a.gananciaArs >= 0 ? 'var(--verde)' : 'var(--rojo)';
-      const fmt = a.moneda === 'USD' ? App.Utils.formatearMonedaUSD : App.Utils.formatearMoneda;
+      const nativeUsd=App.Store.globalCurrency==='USD' && Object.hasOwn(a,'valorActualUsd');
+      const profit=nativeUsd ? a.gananciaUsd : a.gananciaArs;
+      const value=nativeUsd ? a.valorActualUsd : a.valorActualArs;
+      const fmtTotal=nativeUsd ? n=>App.Utils.formatearMonedaNativa(n,'USD') : App.Utils.formatearMoneda;
+      const plSign = profit >= 0 ? '+' : '';
+      const plColor = profit==null ? 'var(--texto-3)' : profit >= 0 ? 'var(--verde)' : 'var(--rojo)';
+      const fmt = n=>App.Utils.formatearMonedaNativa(n,a.moneda);
+      const where=(a.brokers||[]).length ? ' · '+App.Utils.escapeHtml(a.brokers.join(' / ')) : '';
 
       return `
         <div class="finset-submodule-card inv-activo-card" 
@@ -1051,14 +1073,15 @@ export class InversionesModule extends BaseModule {
                   <span class="dh-item-badge ${badgeCls}" style="font-size:0.65rem; padding:1px 5px; border-radius:4px;">${App.Utils.escapeHtml(a.tipoInstrumento)}</span>
                 </div>
                 <div class="fsc-sub" style="font-size:0.72rem; color:var(--texto-3); margin-top:2px;">
-                  ${Number(a.cantidad).toLocaleString('es-AR')} un. @ ${fmt(a.precioActual)}
+                  ${Number(a.cantidad).toLocaleString('es-AR',{maximumFractionDigits:8})} un.${where}${!a.reference && a.precioActual!=null?' @ '+fmt(a.precioActual):''}
                 </div>
               </div>
             </div>
             <div class="fsc-right-block" style="text-align:right;">
-              <div class="fsc-value" style="font-size:0.95rem; font-weight:700; color:var(--texto);">${a.valorActualArs===null?'Sin cotización':App.Utils.formatearMoneda(a.valorActualArs)}</div>
+              <div class="fsc-value" style="font-size:0.95rem; font-weight:700; color:var(--texto);">${value==null?'Sin cotización':fmtTotal(value)}
+                ${a.reference ? `<div class="finset-card-subtitle">Referencia al ${App.Utils.formatearFecha(a.reference.fecha)}</div>` : ''}</div>
               <div style="font-size:0.72rem; font-weight:700; color:${plColor};">
-                ${plSign}${App.Utils.formatearMoneda(a.gananciaArs)} (${plSign}${a.rendPct.toFixed(1)}%)
+                ${profit==null || a.rendPct==null ? 'P&L no disponible' : `${plSign}${fmtTotal(profit)} (${App.Utils.formatearPorcentaje(a.rendPct,1)})`}
               </div>
             </div>
           </div>
@@ -1111,7 +1134,7 @@ export class InversionesModule extends BaseModule {
       if (this.#busqueda) {
         const q = this.#busqueda.toLowerCase();
         const sym = (p.ticker || '').toLowerCase();
-        if (!sym.includes(q)) return false;
+        if (!sym.includes(q) && !(p.broker || '').toLowerCase().includes(q)) return false;
       }
       return true;
     });
@@ -1123,17 +1146,20 @@ export class InversionesModule extends BaseModule {
     if (badgeTitleEl) {
       if (this.#tipoFiltro === 'COMPRA') badgeTitleEl.textContent = 'Operaciones de Compra';
       else if (this.#tipoFiltro === 'VENTA') badgeTitleEl.textContent = 'Operaciones de Venta';
+      else if(this.#tipoFiltro===OPENING_KIND) badgeTitleEl.textContent='Posiciones iniciales';
       else badgeTitleEl.textContent = 'Posiciones & Operaciones';
     }
     if (badgeEl) {
       badgeEl.className = 'dh-drilldown-badge ' + (this.#tipoFiltro === 'COMPRA' ? 'badge-ing' : (this.#tipoFiltro === 'VENTA' ? 'badge-egr' : 'badge-all'));
     }
 
-    const totalVol = filtered.reduce((acc, p) => acc + (Number(p.cantidad || 0) * Number(p.precio || 0)), 0);
-    const totalPL = filtered.reduce((acc, p) => acc + Number(p.ganancia || 0), 0);
+    const openings=filtered.filter(r=>r.tipo_op===OPENING_KIND).length;
+    const trades=filtered.filter(r=>r.tipo_op!==OPENING_KIND);
+    const totalVol = trades.reduce((acc, p) => acc + (Number(p.cantidad || 0) * Number(p.precio || 0)), 0);
+    const totalPL = trades.reduce((acc, p) => acc + Number(p.ganancia || 0), 0);
 
     if (summaryEl) {
-      summaryEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'operación' : 'operaciones'} • Volumen: ${App.Utils.formatearMoneda(totalVol)} • P&L: ${App.Utils.formatearMoneda(totalPL)}`;
+      summaryEl.textContent = `${trades.length} ${trades.length === 1 ? 'operación' : 'operaciones'}${openings ? ` · ${openings} inicial${openings===1?'':'es'}` : ''} • Volumen: ${App.Utils.formatearMoneda(totalVol)} • P&L: ${App.Utils.formatearMoneda(totalPL)}`;
     }
 
     this.#renderOperacionesList(filtered);
@@ -1155,6 +1181,18 @@ export class InversionesModule extends BaseModule {
     }
 
     listEl.innerHTML = items.map(r => {
+      if(r.tipo_op===OPENING_KIND) {
+        const id=App.Utils.escapeHtml(r.id_operacion), ticker=App.Utils.escapeHtml(r.ticker);
+        const broker=App.Utils.escapeHtml(r.broker), date=App.Utils.formatearFecha(r.fecha);
+        return `<div class="dh-drill-row" data-inv-id="${id}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--borde);">
+          <div><strong>${ticker}</strong> <span class="dh-item-badge dh-badge-recur">Posición inicial</span>
+            <div class="finset-card-subtitle">${broker} · ${date} · ${Number(r.cantidad).toLocaleString('es-AR',{maximumFractionDigits:8})} un.</div></div>
+          <div style="text-align:right"><strong>${App.Utils.formatearMonedaNativa(r.valorReferencia,r.moneda)}</strong>
+            <div class="finset-card-subtitle">Valor de referencia</div></div>
+          <button type="button" class="btn-icon-sm inv-btn-edit-opening" title="Editar posición inicial" aria-label="Editar posición inicial: ${ticker} (${broker})">${App.Icons.get('edit','icon-sm')}</button>
+          <button type="button" class="btn-icon-sm inv-btn-delete" title="Eliminar posición inicial" aria-label="Eliminar posición inicial: ${ticker} (${broker})">${App.Icons.get('delete','icon-sm')}</button>
+        </div>`;
+      }
       const isCompra = r.tipo_op === 'COMPRA';
       const iconBg = isCompra ? 'rgba(16, 185, 129, 0.12)' : 'rgba(59, 130, 246, 0.12)';
       const iconClr = isCompra ? 'var(--verde)' : '#3b82f6';
@@ -1218,7 +1256,8 @@ export class InversionesModule extends BaseModule {
       const rowData = items.find(x => String(x.id_operacion) === String(id));
       if (!rowData) return;
 
-      rowEl.addEventListener('click', () => this.#abrirModalDetalle(rowData));
+      if(rowData.tipo_op===OPENING_KIND) rowEl.querySelector('.inv-btn-edit-opening')?.addEventListener('click',()=>this.#abrirPosicionInicial(rowData));
+      else rowEl.addEventListener('click', () => this.#abrirModalDetalle(rowData));
 
       rowEl.querySelector('.inv-btn-delete')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1427,6 +1466,43 @@ export class InversionesModule extends BaseModule {
 
   // --- SECCIÓN 8: LISTENERS ---
 
+  #abrirPosicionInicial(row=null) {
+    const cuenta=App.Store.cuenta, esc=App.Utils.escapeHtml;
+    const moneda=row?.moneda || App.Store.globalCurrency || 'ARS';
+    const modal=this.#openingModal ||= new App.Modal('modal-inv-posicion-inicial');
+    modal.open({titulo:row?'Editar posición inicial':'Posición inicial',icono:'investment',confirmLabel:'Guardar posición',body:`
+      <form class="form-grid">
+        <p class="finset-card-subtitle full-width">Registrá lo que ya tenías. No crea una compra ni una transferencia y no modifica el saldo disponible del mes.</p>
+        <div class="form-group"><label for="inv-inicial-fecha">Fecha de corte</label><input class="input" id="inv-inicial-fecha" name="fecha" type="date" required max="${todayArgentina()}" value="${esc(row?.fecha||todayArgentina())}"></div>
+        <div class="form-group"><label for="inv-inicial-broker">Bróker</label><input class="input" id="inv-inicial-broker" name="broker" maxlength="60" required value="${esc(row?.broker||'')}"></div>
+        <div class="form-group"><label for="inv-inicial-ticker">Ticker</label><input class="input" id="inv-inicial-ticker" name="ticker" maxlength="24" required value="${esc(row?.ticker||'')}"></div>
+        <div class="form-group"><label for="inv-inicial-moneda">Moneda</label><select class="input" id="inv-inicial-moneda" name="moneda"><option value="ARS" ${moneda==='ARS'?'selected':''}>ARS</option><option value="USD" ${moneda==='USD'?'selected':''}>USD</option></select></div>
+        <div class="form-group"><label for="inv-inicial-cantidad">Cantidad (nominales o cuotapartes)</label><input class="input" id="inv-inicial-cantidad" name="cantidad" type="number" min="0.00000001" step="any" required value="${row?.cantidad??''}"></div>
+        <div class="form-group"><label for="inv-inicial-valor">Valor total de referencia</label><input class="input" id="inv-inicial-valor" name="valorReferencia" type="number" min="0.01" step="0.01" required value="${row?.valorReferencia??''}"></div>
+        <div class="form-group"><label for="inv-inicial-costo">Costo histórico total (opcional)</label><input class="input" id="inv-inicial-costo" name="costoHistorico" type="number" min="0.01" step="0.01" value="${row?.costoHistorico??''}"></div>
+        <div class="form-group" id="inv-inicial-fx-group"><label for="inv-inicial-fx">Tipo de cambio histórico ARS/USD (opcional)</label><input class="input" id="inv-inicial-fx" name="tipoCambioHistorico" type="number" min="0.01" step="any" value="${row?.tipoCambioHistorico??''}"></div>
+        <p class="finset-card-subtitle full-width">El valor de referencia es el total que muestra el bróker al corte, no el precio de compra. Sin un costo, no se informa rendimiento.</p>
+      </form>`,onConfirm:async m=>{
+        if(App.Store.cuenta!==cuenta) throw new Error('Cambió la cuenta. Abrí la posición nuevamente.');
+        const data=Object.fromEntries(new FormData(m.getForm()));
+        await App.API.fetch('/api/createInversion',{body:{...data,idCuenta:cuenta,tipoOp:OPENING_KIND,...(row?{id:row.id_operacion}:{})}});
+        App.API.invalidatePattern('getPortfolio');
+        m.close();
+        App.Toast.success('Posición inicial guardada.');
+        this.destruir();
+        await this.cargar();
+      }});
+    const form=modal.getForm(), currency=form.elements.moneda, cost=form.elements.costoHistorico;
+    const sync=()=>{
+      const enabled=currency.value==='USD' && Boolean(cost.value);
+      form.elements.tipoCambioHistorico.disabled=!enabled;
+      form.querySelector('#inv-inicial-fx-group').hidden=!enabled;
+    };
+    currency.addEventListener('change',sync);
+    cost.addEventListener('input',sync);
+    sync();
+  }
+
   #registrarTransferencia() {
     const cuenta = App.Store.cuenta, mes = App.Store.mes;
     const modal = this.#cashModal ||= new App.Modal('modal-inv-transferencia');
@@ -1521,7 +1597,9 @@ export class InversionesModule extends BaseModule {
 
     document.getElementById('inv-registrar-transferencia')?.addEventListener('click',()=>this.#registrarTransferencia());
 
-    // Único Botón Contextual Primario
+    document.getElementById('inv-btn-posicion-inicial')?.addEventListener('click',()=>this.#abrirPosicionInicial());
+
+    // Botón Contextual Primario
     const btnNuevo = document.getElementById('inv-btn-nuevo');
     btnNuevo?.addEventListener('click', () => {
       this.#abrirModalAlta('COMPRA');
@@ -1611,17 +1689,18 @@ export class InversionesModule extends BaseModule {
   }
 
   #eliminarOperacion(row) {
+    const isOpening=row.tipo_op===OPENING_KIND, cuenta=App.Store.cuenta;
     const m = new App.Modal('modal-inv-del-confirm');
     m.open({
-      titulo      : 'Eliminar operación',
-      body        : `<p>¿Eliminar operación de <strong>${App.Utils.escapeHtml(row.ticker)}</strong>?</p>`,
+      titulo      : isOpening?'Eliminar posición inicial':'Eliminar operación',
+      body        : `<p>¿Eliminar ${isOpening?'la posición inicial':'la operación'} de <strong>${App.Utils.escapeHtml(row.ticker)}</strong>?</p>`,
       confirmLabel: 'Eliminar',
       danger      : true,
       onConfirm   : async () => {
         try {
-          await App.API.call('api_deleteInversion', row.id_operacion);
+          await App.API.call('api_deleteInversion', isOpening ? {id:row.id_operacion,idCuenta:cuenta} : row.id_operacion);
           App.API.invalidatePattern('api_getPortfolio');
-          App.Toast.success('Operación eliminada.');
+          App.Toast.success(isOpening?'Posición inicial eliminada.':'Operación eliminada.');
           this.destruir();
           await this.cargar();
         } catch (err) {

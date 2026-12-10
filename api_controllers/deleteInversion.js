@@ -1,4 +1,6 @@
-import { holdings } from '../shared/finance.js';
+import { deleteOpeningPosition, investmentOperations, OPENING_ID, readOpeningPositions, validateInvestmentChronology } from '../api_lib/opening-positions.js';
+import { resolveUserCuenta } from '../api_lib/auth.js';
+import { inputError } from '../api_lib/validation.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
 
 export default async function handler(req, res) {
@@ -14,13 +16,21 @@ export default async function handler(req, res) {
       ? (payload.id || payload.id_inversion || payload.idOperacion || payload.id_operacion || payload.id_inversion_mov)
       : payload;
     
-    if (!idOperacion) throw new Error('idOperacion requerido');
+    if (!idOperacion) throw inputError('Falta el identificador de la operación.');
+    if (OPENING_ID.test(idOperacion)) {
+      if(!payload.idCuenta) throw inputError('Falta la cuenta de la posición.');
+      const account=await resolveUserCuenta(supabase,payload.idCuenta,userId);
+      if(!account) throw inputError('La cuenta no pertenece al usuario.',403);
+      await deleteOpeningPosition(supabase,account,userId,idOperacion);
+      return res.status(200).json({success:true,data:{id_operacion:idOperacion}});
+    }
     
     const {data:deleted}=await supabase.from('inversiones_movimientos').delete().eq('id_inversion_mov',idOperacion).eq('user_id',userId).select();
-    if(!deleted.length) return res.status(404).json({success:false,error:'No se encontró la operación.'});
+    if(!deleted?.length) return res.status(404).json({success:false,error:'No se encontró la operación.'});
     await supabase.from('movimientos').delete().eq('id_transfer_inversion',idOperacion).eq('user_id',userId);
-    const {data:remaining}=await supabase.from('inversiones_movimientos').select('*').eq('id_cuenta_principal',deleted[0].id_cuenta_principal).eq('user_id',userId);
-    try{holdings(remaining)}catch(e){e.status=400;throw e;}
+    const account=deleted[0].id_cuenta_principal;
+    const [remaining,{positions}]=await Promise.all([investmentOperations(supabase,account,userId),readOpeningPositions(supabase,account,userId)]);
+    validateInvestmentChronology(positions,remaining);
     return res.status(200).json({ success: true, data: { id_operacion: idOperacion } });
   } catch (err) {
     console.error('[API -> deleteInversion]', err.message);
