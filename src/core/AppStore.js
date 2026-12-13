@@ -17,6 +17,7 @@ export class AppStore {
     globalCurrency: 'ARS',
     exchangeRate  : null,
     dolarOficial  : 1535,
+    officialQuote : null,
     version       : '6.0.0'
   };
 
@@ -37,6 +38,7 @@ export class AppStore {
   get monedaGlobal() { return this.#state.globalCurrency; }
   get exchangeRate() { return this.#state.exchangeRate; }
   get dolarOficial() { return this.#state.dolarOficial || 1535; }
+  get officialQuote() { return this.#state.officialQuote; }
 
   getSnapshot() {
     return {
@@ -73,9 +75,16 @@ export class AppStore {
     this.#state.exchangeRate = Number(rate);
   }
 
-  setDolarOficial(rate) {
-    if (!rate || isNaN(rate)) return;
-    this.#state.dolarOficial = Number(rate);
+  setDolarOficial(value, date = null) {
+    const rate = Number(value);
+    if (!Number.isFinite(rate) || rate <= 0) return;
+    const prev = this.#state.officialQuote;
+    if (prev?.date && (!date || Date.parse(date) < Date.parse(prev.date))) return;
+    if (prev?.rate === rate && prev.date === date) return;
+    const quote = Object.freeze({ rate, date });
+    this.#state.dolarOficial = rate;
+    this.#state.officialQuote = quote;
+    App.Events?.emit('store:official-quote-changed', quote);
   }
 
   setMes(nuevoMes) {
