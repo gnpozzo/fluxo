@@ -1,5 +1,6 @@
 import { readSetting, saveSetting } from '../core/FinancialSettings.js';
 import { financialKind } from '../../shared/financial-model.js';
+import { dashboardCurrencyView } from '../../shared/dashboard-currency.js';
 import { chartFont } from '../core/DesignSystem.js';
 import { operationInfo, operationBadge, paymentStatus, togglePayment } from '../core/OperationPresentation.js';
 import { ChartFilters, monthKey, movementDimensions, filteredEvolution } from '../core/ChartFilters.js';
@@ -41,6 +42,7 @@ export class DashboardModule extends BaseModule {
   #historyMovs = [];
   #moneyFlowPeriod = '6M'; // '6M' | '12M' | 'YTD'
   #kpisData = {};
+  #lastRender = null;
 
   get movData() { return this.#movData; }
 
@@ -205,6 +207,17 @@ export class DashboardModule extends BaseModule {
     const { cuenta, mes } = App.Store;
     if (!cuenta || !mes) return;
 
+    // Reuse the app's quote cache, refreshing it on navigation without blocking the ledger.
+    if (App.Store.globalCurrency === 'ARS') {
+      const update = data => {
+        const official = data?.success && data.oficial;
+        if (official) App.Store.setDolarOficial(official.venta, official.fechaActualizacion);
+      };
+      App.API.swr('api_getDolarCotizaciones', [], 10 * 60_000, update)
+        .then(({ data }) => update(data))
+        .catch(() => { /* no rate: show the native ARS balance with a warning */ });
+    }
+
     const { fechaInicio, fechaFin } = this.#calcFechas(mes);
     const cuentaObj      = App.Store.cuentas.find(c => c.id_cuenta_principal === cuenta);
     const requiereAjuste = cuentaObj?.requiere_ajuste_cc_tc ?? false;
@@ -262,9 +275,10 @@ export class DashboardModule extends BaseModule {
 
     const currency = App.Store.globalCurrency || 'ARS';
     const format=value=>App.Utils.formatearMonedaNativa(value,currency);
-    const nativeKpis=data.kpisPorMoneda?.[currency];
-    const kpis=nativeKpis?{...nativeKpis,egresos:-nativeKpis.egresos}:data.kpis;
-    const movimientos = (data.movimientos || []).filter(m=>(m.moneda || 'ARS')===currency);
+    const quote = App.Store.officialQuote;
+    const view = dashboardCurrencyView(data, currency, quote?.rate);
+    const kpis = { ...view.kpis, egresos: -view.kpis.egresos };
+    this.#lastRender = { cuenta: App.Store.cuenta, mes: App.Store.mes, data };
 
     const saldoValEl = document.getElementById('dash-saldo-val');
     const convValEl = document.getElementById('dash-conversion-val');
@@ -275,16 +289,24 @@ export class DashboardModule extends BaseModule {
     const breakdownIngresosEl = document.getElementById('dash-breakdown-ingresos');
     const breakdownEgresosEl = document.getElementById('dash-breakdown-egresos');
 
-    const curr = App.Store.globalCurrency || 'ARS';
-    const rate = App.Store.exchangeRate || null;
-
     if (saldoValEl) {
       saldoValEl.textContent = format(kpis.disponible ?? kpis.resultado);
       saldoValEl.classList.toggle('negativo', (kpis.disponible ?? kpis.resultado) < 0);
     }
 
-    if(convValEl) convValEl.textContent = 'Apartado neto: ' + format(kpis.ahorroNeto ?? 0) + ' · Por apartar: ' + format(kpis.ahorroPendiente ?? 0)
-      + (kpis.reintegrosPendientes > 0 ? ' · Reintegros pendientes: −' + format(kpis.reintegrosPendientes) : '');
+    if (convValEl) {
+      const stamp = quote?.date || '';
+      const date = stamp ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(stamp) ? stamp + 'T12:00:00Z' : stamp) : null;
+      const dateLabel = date && !Number.isNaN(date.getTime())
+        ? ' al ' + date.toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Cordoba' }) : '';
+      const usdLabel = App.Utils.formatearMonedaNativa(view.usdCardTotal, 'USD');
+      const fxNote = !view.usdCardTotal ? '' : view.convertedCount && quote
+        ? ` · Tarjeta USD: ${usdLabel} ≈ ${format(view.convertedCardTotal)} incluidos (oficial venta ${format(quote.rate)}${dateLabel})`
+        : ` · Sin cotización oficial: no incluye ${usdLabel} de tarjeta`;
+      convValEl.textContent = 'Apartado neto: ' + format(kpis.ahorroNeto ?? 0) + ' · Por apartar: ' + format(kpis.ahorroPendiente ?? 0)
+        + (kpis.reintegrosPendientes > 0 ? ' · Reintegros pendientes: −' + format(kpis.reintegrosPendientes) : '')
+        + fxNote;
+    }
     if (breakdownIngresosEl) {
       breakdownIngresosEl.textContent = format(kpis.ingresos);
     }
@@ -292,9 +314,9 @@ export class DashboardModule extends BaseModule {
       breakdownEgresosEl.textContent = format(kpis.egresos);
     }
 
-    this.#movData = movimientos || [];
-    this.#historyMovs = (data.movimientosHistoricos || movimientos || []).filter(m=>(m.moneda || 'ARS')===currency);
-    this.#evolucionMensual = data.evolucionPorMoneda?.[currency] || (currency==='ARS' ? data.evolucionMensual || [] : []);
+    this.#movData = view.rows;
+    this.#historyMovs = view.historicalRows;
+    this.#evolucionMensual = view.history;
     this.#kpisData = kpis || {};
 
     // Calculate trends vs previous month from evolucionMensual
@@ -843,6 +865,11 @@ export class DashboardModule extends BaseModule {
     App.Events.on('store:cuenta-changed', () => {
       this.#cargarDetail();
       App.updateAccountSelectorVisibility();
+    });
+    App.Events.on('store:official-quote-changed', () => {
+      const last = this.#lastRender;
+      if (last && App.Store.globalCurrency === 'ARS' && last.cuenta === App.Store.cuenta && last.mes === App.Store.mes)
+        this._render(last.data);
     });
     App.Events.on('store:moneda-changed', () => {
       this.cargar();
@@ -2062,7 +2089,7 @@ export class DashboardModule extends BaseModule {
                 ${badgePagoTC}
                 ${badgeCuota}
               </div>
-              <span class="dh-row-date">${fechaStr}</span>
+              <span class="dh-row-date">${fechaStr}${r.cardFx ? ` · ${App.Utils.formatearMonedaNativa(r.cardFx.original.importe, 'USD')} al oficial venta` : ''}</span>
             </div>
           </div>
           ${catColMarkup}
@@ -2310,6 +2337,8 @@ export class DashboardModule extends BaseModule {
   }
 
   #abrirModalDetalleMov(row) {
+    const estimate = row.cardFx ? row.importe : null;
+    if (row.cardFx) row = row.cardFx.original;
     // Caso especial: Reintegros TC consolidados
     if (row.es_consolidado || (row.items_agrupados && row.items_agrupados.length > 0)) {
       const detailModal = new App.Modal('modal-dash-mov-detail');
@@ -2397,7 +2426,8 @@ export class DashboardModule extends BaseModule {
         <div class="detail-grid">
           <div class="detail-item">
             <span class="detail-label">Importe</span>
-            <span class="detail-value detail-amount ${colorClass}">${App.Utils.formatearMoneda(row.importe)}</span>
+            <span class="detail-value detail-amount ${colorClass}">${App.Utils.formatearMonedaNativa(row.importe, row.moneda || 'ARS')}</span>
+            ${estimate == null ? '' : `<span class="detail-label">Equivalente estimado: ${App.Utils.formatearMonedaNativa(estimate, 'ARS')}</span>`}
           </div>
           <div class="detail-item">
             <span class="detail-label">Tipo</span>

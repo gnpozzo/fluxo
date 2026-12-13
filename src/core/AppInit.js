@@ -176,7 +176,7 @@ class AppInit {
         .then(pDolar => {
           if (pDolar && pDolar.success) {
             if (pDolar.bolsa) App.Store.setExchangeRate(pDolar.bolsa.venta);
-            if (pDolar.oficial) App.Store.setDolarOficial(pDolar.oficial.venta);
+            if (pDolar.oficial) App.Store.setDolarOficial(pDolar.oficial.venta, pDolar.oficial.fechaActualizacion);
           }
         })
         .catch(err => {

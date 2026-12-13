@@ -50,7 +50,7 @@ const common={
 
 const scopes={
   dashboard:{
-    'te queda segun lo cargado':entry('Cómo se calcula lo que te queda','Ingresos menos gastos cargados del mes, menos el flujo neto hacia ahorro o inversión y, si hay una reserva activa, su aporte pendiente. Las metas informativas no se descuentan. Los pagos de tarjeta no duplican consumos. El simulador separado permite probar presupuestos e importes virtuales.'),
+    'te queda segun lo cargado':entry('Cómo se calcula lo que te queda','Ingresos menos gastos cargados del mes, menos el flujo neto hacia ahorro o inversión y, si hay una reserva activa, su aporte pendiente. En pesos incluye los consumos de tarjeta en USD al último dólar oficial de venta disponible, como estimación. No cambia la moneda del consumo ni duplica el pago del resumen. Las metas de ahorro informativas no se descuentan.'),
     'ingresos totales':entry('Ingresos del mes','Suma de ingresos registrados en esta cuenta, mes y moneda. Incluye la parte del sueldo asignada a esta cuenta. No suma retiros de ahorro, ventas de inversiones ni compensaciones de tarjeta como ingresos corrientes.'),
     'gastos totales':entry('Gastos del mes','Suma de consumos cargados del mes y moneda, tanto pagados como pendientes. Excluye pagos de resumen y transferencias a ahorro o inversión para no descontarlos dos veces.'),
     'flujo de fondos':entry('Ingresos y gastos por mes','Compara los movimientos registrados en cada mes. Balance es ingresos menos consumo, antes del ahorro y los presupuestos. Las repeticiones futuras son estimaciones y solo se incluyen los datos cargados.'),
