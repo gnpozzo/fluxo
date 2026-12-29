@@ -363,3 +363,7 @@ body { font-family: var(--font-ui); }
   #vista-tarjetas #tc-card-kpi-ars .finset-kpi-icon,
   #vista-tarjetas #tc-card-kpi-usd .finset-kpi-icon {display:none;}
 }
+@media (max-width:767px) {
+  #toast-container,.toast-container {bottom:calc(78px + env(safe-area-inset-bottom));right:12px;width:calc(100vw - 24px);}
+  #app-sidebar .nav-item {width:calc(100% - 16px)!important;}
+}

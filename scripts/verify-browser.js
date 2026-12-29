@@ -174,6 +174,7 @@ try {
  const openNavigation = async width => {
   if(width<=767){
    await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
+   await page.waitForFunction(()=>{const b=document.getElementById('mobile-modules'),r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
    await click('#mobile-modules');
    await page.waitForFunction(()=>Math.abs(document.getElementById('app-sidebar').getBoundingClientRect().bottom-innerHeight)<2);
   } else await page.waitForFunction(()=>Math.abs(document.querySelector('#app-sidebar').getBoundingClientRect().left)<1);
