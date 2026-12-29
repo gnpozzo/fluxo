@@ -32,7 +32,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .finset-kpi-subtext { overflow-wrap: anywhere; }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 767px) {
   #app-sidebar, #app-sidebar.collapsed {
     width: min(288px, calc(100vw - 56px)) !important; height: 100dvh;
     left: 0 !important; transform: translateX(-100%);
@@ -165,8 +165,108 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .dashboard-projection-lines dd { margin: 0; }
 .dashboard-projection-lines output { margin-inline-start: .35rem; font-weight: 700; overflow-wrap: anywhere; }
 .dashboard-projection-controls p { margin: .3rem 0 .65rem; }
-#dash-saldo-card .dashboard-saving-tag { color: #12469f; background: #eaf2ff; border-radius: .55rem; padding: .25rem .5rem; width: fit-content; max-width: 100%; }
+#dash-saldo-card .dashboard-saving-tag { color: var(--verde-text); background: var(--verde-tint); border-radius: .55rem; padding: .25rem .5rem; width: fit-content; max-width: 100%; }
 @media (max-width: 600px) {
   .dashboard-projection-controls summary { min-height: 44px; }
 }
 #dash-projection-pending:empty { display: none; }
+
+
+/* Stitch-inspired responsive shell, applied to the existing views and data. */
+:root:not([data-theme="dark"]) {
+  --fondo: #f7f8fc;
+  --primary: #1b1b66;
+  --primary-hover: #31318b;
+  --primary-tint: #eeedfc;
+  --rojo-text: #be123c;
+  --verde-text: #047857;
+}
+:root { --font-ui: "Instrument Sans", Inter, system-ui, sans-serif; }
+body { font-family: var(--font-ui); }
+.topbar-greeting-title, .finset-kpi-value { font-family: Mulish, var(--font-ui); font-weight: 800; font-variant-numeric: tabular-nums; }
+.finset-kpi-value.positivo { color: var(--verde-text); }
+.finset-kpi-value.negativo { color: var(--rojo-text); }
+#dash-saldo-card { border-color: var(--primary); }
+#dash-saldo-card .dashboard-projection-controls { gap: .2rem; }
+#dash-saldo-card .dashboard-projection-controls details { border: 0; padding: 0; }
+#dash-saldo-card .dashboard-projection-controls summary { color: var(--primary); padding: .2rem 0; min-height: 36px; }
+#dash-saldo-card .dashboard-projection-controls details[open] { border: 1px solid var(--borde); padding: .25rem .65rem; }
+.mobile-nav { display: none; }
+.mobile-nav-button[hidden] { display: none !important; }
+@media (min-width: 768px) and (max-width: 1100px) {
+  :root { --sidebar-w: 80px !important; }
+  #app-sidebar, #app-sidebar.collapsed { transform: none !important; left: 0 !important; width: 80px !important; height: 100dvh; }
+  #app-sidebar .sidebar-collapse-btn, #app-sidebar .sidebar-close, #app-sidebar .sidebar-logo-full, .sidebar-toggle { display: none !important; }
+  #app-sidebar .sidebar-logo-collapsed.logo-light { display: block !important; }
+  [data-theme="dark"] #app-sidebar .sidebar-logo-collapsed.logo-light { display: none !important; }
+  [data-theme="dark"] #app-sidebar .sidebar-logo-collapsed.logo-dark { display: block !important; }
+  #app-sidebar .sidebar-brand { padding: 14px 8px !important; justify-content: center !important; }
+  #app-sidebar .sidebar-logo-collapsed { height: 36px !important; width: 36px !important; }
+  #app-sidebar .sidebar-nav { overflow-y: auto; }
+  #app-sidebar .nav-item { flex-direction: column; justify-content:center !important; align-items:center; min-height: 64px; margin: 3px 5px !important; padding: 8px 2px !important; gap: 4px !important; }
+  #app-sidebar .nav-item svg { margin: 0 !important; width: 20px !important; height: 20px !important; }
+  #app-sidebar .nav-text { display: block !important; font-size: 10px; line-height: 1.15; white-space: normal; text-align: center; max-width: 70px; }
+  .main-wrapper { margin-left: 80px !important; width: calc(100% - 80px) !important; }
+  .sidebar-backdrop { display: none !important; }
+}
+@media (min-width: 1000px) {
+  .ux-view #dash-kpi-grid { grid-template-columns: minmax(0, 1.22fr) repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .mobile-nav { display: flex; flex: 0 0 auto; width: 100%; justify-content: space-around; align-items: stretch; gap: 4px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: var(--superficie); border-top: 1px solid var(--borde); z-index: 30; }
+  .mobile-nav-button { flex: 1; min-width: 0; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--texto-2); padding: 4px; font: 600 11px/1.2 var(--font-ui); cursor: pointer; }
+  .mobile-nav-button.active { color: var(--primary); background: var(--primary-tint); }
+  .mobile-nav-button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .mobile-nav-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .ux-view #dash-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ux-view #dash-saldo-card { grid-column: 1 / -1; }
+  .ux-view #dash-kpi-grid #dash-saldo-val { font-size: clamp(26px, 8vw, 36px) !important; }
+  .ux-view #dash-kpi-grid .finset-kpi-value { font-size: clamp(16px, 4.6vw, 24px) !important; }
+  #dash-kpi-grid .finset-kpi-header { gap: 6px; }
+  #dash-kpi-grid .finset-kpi-title { font-size: 12px; }
+  #dash-kpi-grid .finset-kpi-icon { width: 30px; height: 30px; }
+  #dash-kpi-grid .finset-kpi-card { min-width: 0; padding: 12px; }
+  #dash-saldo-card .dashboard-projection-controls summary { min-height: 44px; }
+}
+@media (max-width: 359px) {
+  .mobile-nav-button { font-size: 10px; }
+  #dash-kpi-grid .finset-kpi-header .finset-arrow-btn { display: none; }
+}
+
+.dashboard-context-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; margin:0 0 10px; }
+.dashboard-context-actions button[hidden], .dashboard-welcome[hidden] {display:none !important;}
+.dashboard-welcome { margin-bottom:10px; padding:12px 16px; border:1px solid var(--borde); border-radius:14px; background:var(--primary-tint); color:var(--texto); display:flex; align-items:center; gap:12px; justify-content:space-between; }
+.dashboard-welcome p { margin: 3px 0 0; font-size:12px; line-height:1.45; }
+.dashboard-welcome button { flex-shrink:0; }
+.account-overview-total { font-size:20px; font-weight:800; padding:12px; background:var(--primary-tint); border-radius:12px; overflow-wrap:anywhere; }
+.account-overview-list { display:grid; gap:8px; margin-top:12px; }
+.account-overview-row { display:flex; align-items:center; justify-content:space-between; gap:8px 16px; flex-wrap:wrap; padding:12px 0; border-bottom:1px solid var(--borde); }
+.account-overview-row small {display:block; color:var(--texto-2); margin-top:4px; }
+.account-overview-warning { color:var(--amarillo-text); }
+.account-transfer-simulation { display:grid; gap:8px; margin-top:18px; }
+.account-transfer-simulation h3 { margin:0; font-size:16px; }
+@media(max-width:767px){ .dashboard-welcome { flex-direction:column; align-items:flex-start; } .dashboard-context-actions button { min-height:44px; } }
+
+.spending-limits { margin-bottom:var(--panel-gap); }
+.spending-limit-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:12px; }
+.spending-limit-item { display:grid; gap:6px; min-width:0; padding:10px 12px; border:1px solid var(--borde); border-radius:12px; }
+.spending-limit-heading { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
+.spending-limit-description { font-size:12px; color:var(--texto-2); overflow-wrap:anywhere; }
+.spending-limit-item progress { width:100%; height:8px; border:0; border-radius:999px; accent-color:var(--verde); }
+.spending-limit-item progress[data-state=near] { accent-color:var(--amarillo-text); }
+.spending-limit-item progress[data-state=over] { accent-color:var(--rojo-text); }
+.spending-limits-form { display:grid; gap:10px; }
+.spending-limits-form label { display:grid; gap:4px; font-size:13px; }
+.spending-limits-form .input { width:100%; min-height:44px; }
+
+/* Avoid a visible sliver of the inactive drawer when resizing or rotating. */
+.main-wrapper { transition: none !important; }
+@media (max-width:767px) {
+  #app-sidebar:not(.sidebar-open) { visibility:hidden; }
+  #app-sidebar.sidebar-open { visibility:visible; }
+}
+@media (max-width:767px) {
+  .mobile-nav-button { min-height:54px; }
+  #dash-kpi-grid .finset-kpi-card { align-content:start; }
+  #dash-kpi-grid .finset-kpi-title-wrap { gap:6px; }
+}

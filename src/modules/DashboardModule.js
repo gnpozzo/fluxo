@@ -1,3 +1,5 @@
+import { mountSpendingLimits } from '../core/SpendingLimits.js';
+import { openAccountOverview } from '../core/AccountOverview.js';
 import { readSetting, saveSetting } from '../core/FinancialSettings.js';
 import { financialKind } from '../../shared/financial-model.js';
 import { dashboardCurrencyView } from '../../shared/dashboard-currency.js';
@@ -279,6 +281,7 @@ export class DashboardModule extends BaseModule {
     const quote = App.Store.officialQuote;
     const view = dashboardCurrencyView(data, currency, quote?.rate);
     const kpis = { ...view.kpis, egresos: -view.kpis.egresos };
+    mountSpendingLimits(document.getElementById('dash-spending-limits'), view.rows, view.usdCardTotal>0 && view.convertedCount===0);
     this.#lastRender = { cuenta: App.Store.cuenta, mes: App.Store.mes, data };
 
     const saldoValEl = document.getElementById('dash-saldo-val');
@@ -430,6 +433,10 @@ export class DashboardModule extends BaseModule {
 
         <div class="finset-dashboard">
 
+          <div class="dashboard-welcome" id="dashboard-welcome" hidden>
+            <div><strong>Tu resumen en 3 pasos</strong><p>Elegí la cuenta y el mes arriba, revisá el disponible proyectado y buscá tus movimientos. Podés volver a esta ayuda cuando quieras.</p></div>
+            <button type="button" class="btn btn-ghost" id="dashboard-guide-dismiss">Entendido</button>
+          </div>
           <!-- ═══ ROW 1: 4 TOP KPI CARDS ═══ -->
           <div class="finset-kpi-row" id="dash-kpi-grid">
 
@@ -527,6 +534,15 @@ export class DashboardModule extends BaseModule {
 
           </div>
 
+          <div class="dashboard-context-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="dashboard-compare-accounts" hidden>Comparar cuentas</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="dashboard-guide-open" aria-controls="dashboard-welcome" aria-expanded="false">? Guía rápida</button>
+          </div>
+          <section class="finset-card spending-limits" id="dash-spending-limits">
+            <div class="planning-heading"><h2 class="finset-card-title">Límites de gastos</h2><button class="btn btn-outline btn-sm spending-limit-edit" type="button">Configurar límites</button></div>
+            <p class="planning-note spending-limit-note"></p>
+            <div class="spending-limit-list"></div>
+          </section>
           <!-- ═══ ROW 2: ANALYTICS & INSIGHTS (Money Flow + Top Categories) ═══ -->
           <div class="finset-grid-2col">
 
@@ -756,6 +772,21 @@ export class DashboardModule extends BaseModule {
   // --- SECCIÓN 4: LISTENERS ---
 
   _bindListeners() {
+    const guide=document.getElementById('dashboard-welcome');
+    const guideOpen=document.getElementById('dashboard-guide-open');
+    const guideKey='fluxo_resumen_guide_v1:'+ (App.Auth?.user?.id || 'anonymous');
+    const showGuide=show=>{
+      if(guide)guide.hidden=!show;
+      guideOpen?.setAttribute('aria-expanded',String(show));
+    };
+    try {showGuide(localStorage.getItem(guideKey)!=='dismissed');}catch {showGuide(false);}
+    guideOpen?.addEventListener('click',()=>showGuide(guide.hidden));
+    document.getElementById('dashboard-guide-dismiss')?.addEventListener('click',()=>{
+      showGuide(false);try{localStorage.setItem(guideKey,'dismissed');}catch{}guideOpen?.focus();
+    });
+    const compare=document.getElementById('dashboard-compare-accounts');
+    if(compare)compare.hidden=App.Store.cuentas.filter(a=>a.activa!==false).length<2;
+    compare?.addEventListener('click',openAccountOverview);
     // Privacy Toggle (Eye button)
     let isPrivacyActive = false;
     document.getElementById('btn-toggle-privacy')?.addEventListener('click', (event) => {

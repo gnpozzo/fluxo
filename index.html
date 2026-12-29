@@ -7,7 +7,7 @@
     <title>Fluxo — Gestión Inteligente de Finanzas</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Mulish:wght@700;800&amp;display=swap" rel="stylesheet">
     <link rel="icon" type="image/png" href="/Fluxo-logo-azul.png">
     <link rel="stylesheet" href="/src/styles/main.css">
   </head>
@@ -130,7 +130,7 @@
           </svg>
           <span class="nav-text">Inversiones</span>
         </button>
-        <button class="nav-item" data-vista="vista-planificacion" role="tab" id="tab-btn-planificacion" title="Simulador"> <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M7 6h10M7 11h2m3 0h2m3 0h.01M7 15h2m3 0h2m3 0h.01M7 19h2m3 0h2m3 0h.01"/></svg><span>Simulador</span></button>
+        <button class="nav-item" data-vista="vista-planificacion" role="tab" id="tab-btn-planificacion" title="Simulador"> <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M7 6h10M7 11h2m3 0h2m3 0h.01M7 15h2m3 0h2m3 0h.01M7 19h2m3 0h2m3 0h.01"/></svg><span class="nav-text">Simulador</span></button>
       </nav>
 
       <!-- Sidebar Footer: Configuración -->
@@ -366,6 +366,20 @@
         <div id="vista-planificacion" class="vista-container" role="tabpanel"></div>
         <div id="vista-admin"        class="vista-container"        role="tabpanel"></div>
       </main>
+      <nav class="mobile-nav" id="mobile-nav" aria-label="Módulos principales">
+        <button class="mobile-nav-button active" data-vista="vista-dashboard" aria-current="page" aria-label="Resumen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Resumen</span>
+        </button>
+        <button class="mobile-nav-button" data-vista="vista-tarjetas" aria-label="Tarjetas">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg><span>Tarjetas</span>
+        </button>
+        <button class="mobile-nav-button" data-vista="vista-ahorro" aria-label="Ahorro">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8m4-10v12"/></svg><span>Ahorro</span>
+        </button>
+        <button class="mobile-nav-button" id="mobile-modules" aria-controls="app-sidebar" aria-expanded="false" aria-label="Más módulos">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg><span>Módulos</span>
+        </button>
+      </nav>
     </div><!-- /.main-wrapper -->
 
     <!-- ══════════════════════════════════════════════════════════

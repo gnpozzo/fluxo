@@ -301,7 +301,9 @@ class AppInit {
       const btnSidebarToggle = document.getElementById('sidebar-toggle');
       const sidebarEl = document.getElementById('app-sidebar');
       const backdropEl = document.getElementById('sidebar-backdrop');
-      const mobileDrawer=window.matchMedia('(max-width: 900px)');
+      const mobileDrawer=window.matchMedia('(max-width: 767px)');
+      const mobileModules=document.getElementById('mobile-modules');
+      let drawerTrigger=btnSidebarToggle;
       const mainWrapper=document.querySelector('.main-wrapper');
       let drawerWasOpen=false;
       const setDrawer=open=>{
@@ -311,6 +313,7 @@ class AppInit {
       const syncDrawer=()=>{
         const mobile=mobileDrawer.matches,open=mobile && sidebarEl?.classList.contains('sidebar-open');
         btnSidebarToggle?.setAttribute('aria-expanded',String(!!open));
+        mobileModules?.setAttribute('aria-expanded',String(!!open));
         if(sidebarEl) {
           sidebarEl.inert=mobile && !open;
           if(open){sidebarEl.setAttribute('role','dialog');sidebarEl.setAttribute('aria-modal','true');sidebarEl.setAttribute('aria-label','Menú principal');}
@@ -318,10 +321,10 @@ class AppInit {
         }
         if(mainWrapper) mainWrapper.inert=!!open;
         if(open && !drawerWasOpen) document.getElementById('sidebar-close')?.focus();
-        if(!open && drawerWasOpen && mobile) btnSidebarToggle?.focus();
+        if(!open && drawerWasOpen && mobile) drawerTrigger?.focus();
         drawerWasOpen=!!open;
       };
-      btnSidebarToggle?.addEventListener('click',()=>setDrawer(!sidebarEl?.classList.contains('sidebar-open')));
+      [btnSidebarToggle,mobileModules].forEach(trigger=>trigger?.addEventListener('click',()=>{drawerTrigger=trigger;setDrawer(!sidebarEl?.classList.contains('sidebar-open'));}));
       backdropEl?.addEventListener('click',()=>setDrawer(false));
       document.getElementById('sidebar-close')?.addEventListener('click',event=>{event.stopPropagation();setDrawer(false);});
       sidebarEl?.addEventListener('keydown',event=>{
@@ -396,6 +399,15 @@ class AppInit {
       navBtn.setAttribute('aria-selected', 'true');
     }
 
+    document.querySelectorAll('.mobile-nav-button[data-vista]').forEach(b => {
+      const selected=b.dataset.vista===vistaId;
+      b.classList.toggle('active',selected);
+      if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+    });
+    const more=document.getElementById('mobile-modules');
+    const secondary=!document.querySelector('.mobile-nav-button[data-vista="'+vistaId+'"]');
+    more?.classList.toggle('active',secondary);
+    if(secondary)more?.setAttribute('aria-current','page');else more?.removeAttribute('aria-current');
     this.#tabActivo = vistaId;
     const titles={'vista-planificacion':'Simulador','vista-dashboard':'Resumen','vista-movimientos':'Movimientos','vista-tarjetas':'Tarjetas','vista-cc':'Gastos compartidos','vista-ahorro':'Ahorro','vista-inversiones':'Inversiones'};
     const title=document.getElementById('page-title');
@@ -654,7 +666,7 @@ class AppInit {
   }
 
   #actualizarVisibilidadTabs() {
-    document.querySelectorAll('.nav-item[data-vista]').forEach(button => {
+    document.querySelectorAll('.nav-item[data-vista], .mobile-nav-button[data-vista]').forEach(button => {
       button.hidden = !this.#moduloDisponible(button.dataset.vista);
     });
     const actions = { tarjeta: 'vista-tarjetas', cc: 'vista-cc', ahorro: 'vista-ahorro', inversion: 'vista-inversiones' };

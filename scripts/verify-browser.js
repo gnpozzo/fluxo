@@ -106,6 +106,14 @@ const server=http.createServer((req,res)=>{
    res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true}));
   });return;
  }
+ if(req.url==='/api/admin_saveUserPreferences' && req.method==='POST') {
+  let raw='';req.on('data',chunk=>{raw+=chunk;});req.on('end',()=>{
+   const payload=JSON.parse(raw);
+   const updates=payload.preferencias || payload.args?.[0]?.preferencias || {};
+   fixtures.getInitialData.preferencias={...fixtures.getInitialData.preferencias,...updates};
+   res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true,preferencias:fixtures.getInitialData.preferencias}));
+  });return;
+ }
  if(req.url==='/api/togglePago' && req.method==='POST') {
   let body='';req.on('data',chunk=>{body+=chunk;});req.on('end',()=>{
    const request=JSON.parse(body);paymentRequests.push(request);
@@ -164,7 +172,7 @@ try {
  assert.equal(await page.$eval('#app-sidebar',el=>el.classList.contains('sidebar-open')),false);
  await page.screenshot({path:'.audit.local/browser-mobile.png',fullPage:true});
  const openNavigation = async width => {
-  if(width<=900){
+  if(width<=767){
    await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
    await click('#sidebar-toggle');
   }
@@ -180,7 +188,7 @@ try {
    await page.waitForFunction(name=>document.querySelector('#page-title')?.textContent===name,{},name);
    const chartIds = {Resumen:['dash-widget-moneyflow','dash-widget-categories'],Movimientos:['mov-donut-wrap','mov-evolucion-wrap'],Tarjetas:['tc-widget-moneyflow','tc-widget-categories'],'Gastos compartidos':['cc-widget-moneyflow','cc-widget-categories'],Ahorro:['aho-widget-moneyflow','aho-widget-categories'],Inversiones:['inv-widget-moneyflow','inv-widget-categories']};
    await page.waitForFunction(ids=>ids.every(id=>{const el=document.getElementById(id);return el && el.getBoundingClientRect().height>0 && !el.closest('details:not([open])');}),{},chartIds[name]);
-   if(width<=900) await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+   if(width<=767) await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
    const overflow=await page.evaluate(()=>{const content=document.querySelector('.main-content');return document.documentElement.scrollWidth>innerWidth+2 || content.scrollWidth>content.clientWidth+2;});
    assert.equal(overflow,false,'page overflow in '+name+' at '+width);
    const view={Resumen:'dashboard',Tarjetas:'tarjetas','Gastos compartidos':'cc',Ahorro:'ahorro',Inversiones:'inversiones'}[name];
@@ -204,7 +212,7 @@ try {
   assert.equal(await page.$eval('#tc-tope-kpi-val',el=>el.textContent),'Sin base de ingresos');
   assert.equal(await page.$eval('#tc-btn-vaciar-inline',el=>!!el.closest('details')),false);
   assert.equal(await page.$eval('#tc-btn-vaciar-inline',el=>el.textContent),'Vaciar consumos');
-  if(width<=900) await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+  if(width<=767) await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
   await page.screenshot({path:'.audit.local/ux-tarjetas-'+width+'.png',fullPage:true});
   if(width===390){
    await page.$eval('#vista-tarjetas .ux-filter-trigger',el=>el.scrollIntoView({block:'center'}));
@@ -693,14 +701,32 @@ try {
  const richData={...operationData,movimientos:richRows,movimientosHistoricos:richRows,kpis:{ingresos:3040200,egresos:-587992.68,resultado:2452207.32},kpisPorMoneda:{ARS:{ingresos:3040200,egresos:587992.68,resultado:2452207.32}}};
  await page.setViewport({width:1440,height:960});await openNavigation(1440);await click('#nav-btn-dashboard');await page.waitForNetworkIdle();
  await click('#sidebar-collapse-btn');
+ await page.$eval('.main-content',el=>el.scrollTop=0);
+ if(await page.$eval('#dashboard-welcome',el=>!el.hidden))await click('#dashboard-guide-dismiss');
+ assert.equal(await page.$eval('#dashboard-welcome',el=>el.hidden),true);
+ await click('#dashboard-guide-open');assert.equal(await page.$eval('#dashboard-welcome',el=>el.hidden),false);
+ await click('#dashboard-guide-dismiss');await click('#dashboard-compare-accounts');
+ await page.waitForSelector('#modal-account-overview .account-overview-total');
+ const beforeTotal=await page.$eval('#modal-account-overview .account-overview-total',el=>el.textContent);
+ await page.locator('#modal-account-overview input[name=amount]').fill('100');
+ assert.equal(await page.$eval('#modal-account-overview .account-overview-total',el=>el.textContent),beforeTotal,'internal simulation preserves total');
+ assert.equal(await page.$$eval('#modal-account-overview .account-overview-row',els=>els.length),2);
+ await click('#modal-account-overview .modal-cancel');
+ await click('#dash-spending-limits .spending-limit-edit');
+ await page.locator('#modal-spending-limits input[data-category="__total__"]').fill('1000');
+ await click('#modal-spending-limits .modal-confirm');
+ await page.waitForSelector('#dash-spending-limits progress');
+ await page.waitForFunction(()=>!document.querySelector('#modal-spending-limits').classList.contains('modal-open'));
+ assert.equal(await page.$eval('#dash-spending-limits progress',el=>el.max),1000);
  for(const width of [320,360,390,412,600,768,820,1024,1440]) {
   await page.setViewport({width,height:900});
   await page.waitForNetworkIdle();
   await page.evaluate(async data=>{const mod=await App.Modules.dashboard.load();mod._render(data);},richData);
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('#vista-dashboard')).opacity==='1');
-  if(width<=900) {
+  if(width<=767) {
    await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
    assert.ok(await page.$eval('.app-header',el=>el.getBoundingClientRect().height<145),'compact header at '+width);
+   await page.waitForFunction(()=>{const b=document.getElementById('sidebar-toggle'),r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))&&!document.body.classList.contains('modal-active');});
    await click('#sidebar-toggle');await page.waitForFunction(()=>document.getElementById('sidebar-toggle').getAttribute('aria-expanded')==='true');
    const drawer=await page.$eval('#app-sidebar',el=>({logos:[...el.querySelectorAll('.sidebar-logo-img')].filter(n=>n.getBoundingClientRect().width>0).length,collapse:getComputedStyle(el.querySelector('.sidebar-collapse-btn')).display,close:getComputedStyle(el.querySelector('.sidebar-close')).display,mainInert:document.querySelector('.main-wrapper').inert}));
    assert.equal(drawer.logos,1,'one logo at '+width);assert.equal(drawer.collapse,'none');assert.notEqual(drawer.close,'none');assert.ok(drawer.mainInert);
@@ -754,7 +780,15 @@ try {
  await phone.screenshot({path:'.audit.local/responsive-android-ledger.png'});
  await phone.locator('#sidebar-toggle').click();await phone.waitForFunction(()=>Math.abs(document.getElementById('app-sidebar').getBoundingClientRect().left)<1);
  await phone.screenshot({path:'.audit.local/responsive-android-drawer.png'});
- await phone.locator('#sidebar-close').click();await phone.close();
+ await phone.locator('#sidebar-close').click();
+ await phone.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
+ await phone.locator('#mobile-nav [data-vista="vista-tarjetas"]').click();
+ await phone.waitForFunction(()=>document.querySelector('#page-title').textContent==='Tarjetas');
+ assert.equal(await phone.$eval('#mobile-nav [data-vista="vista-tarjetas"]',el=>el.getAttribute('aria-current')),'page');
+ await phone.locator('#mobile-modules').click();
+ await phone.waitForFunction(()=>!document.querySelector('#app-sidebar').inert);
+ await phone.locator('#sidebar-close').click();
+ await phone.close();
  await page.setViewport({width:390,height:844});await page.waitForNetworkIdle();
  await page.evaluate(()=>window.toggleAppTheme());
  assert.equal(await page.$eval('html',el=>el.dataset.theme),'dark');
