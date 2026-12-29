@@ -183,7 +183,13 @@ class AppInit {
           App.warn('AppInit', 'getDolarCotizaciones notice:', err.message);
         });
 
-      const initialData = await initialDataPromise;
+      let initialData = await initialDataPromise;
+      if (!initialData?.cuentas?.some(c => c?.id_cuenta_principal && c.id_cuenta_principal !== 'Principal')) {
+        // An interrupted bootstrap can fall back to the legacy alias even for a
+        // multi-account user. Revalidate before displaying the account selector.
+        const retry = await App.API.call('api_getInitialData').catch(() => null);
+        if (retry?.cuentas?.length) initialData = retry;
+      }
 
       let cachedCuentas = null;
       let cachedMeses = null;
@@ -194,7 +200,8 @@ class AppInit {
         if (storedM) cachedMeses = JSON.parse(storedM);
       } catch (_) {}
 
-      if (initialData?.cuentas?.length) {
+      const verifiedAccounts = initialData?.cuentas?.some(c => c?.id_cuenta_principal && c.id_cuenta_principal !== 'Principal');
+      if (verifiedAccounts) {
         try { localStorage.setItem('fluxo_cached_cuentas:' + (App.Auth?.user?.id || 'anonymous'), JSON.stringify(initialData.cuentas)); } catch (_) {}
       }
       if (initialData?.meses?.length) {
@@ -207,7 +214,11 @@ class AppInit {
             { id_cuenta_principal: 'Principal', nombre: 'Principal', es_predeterminada: true, activa: true, modulo_tarjetas_activo: true, modulo_cc_activo: true, modulo_ahorro_activo: true, modulo_inversiones_activo: true }
           ];
 
-      const cuentas = initialData?.cuentas?.length ? initialData.cuentas : defaultCuentas;
+      const hasCachedAccounts = cachedCuentas?.some(c => c?.id_cuenta_principal && c.id_cuenta_principal !== 'Principal');
+      const cuentas = verifiedAccounts ? initialData.cuentas : hasCachedAccounts ? cachedCuentas : defaultCuentas;
+      if (!verifiedAccounts && !hasCachedAccounts) {
+        App.Toast.warning?.('No se pudo verificar la lista de cuentas. Recargá Fluxo para volver a intentar.');
+      }
       const meses = initialData?.meses?.length ? initialData.meses : (cachedMeses?.length ? cachedMeses : []);
 
       // Llenar Store con datos maestros
@@ -228,7 +239,7 @@ class AppInit {
       }
 
       // Configurar selectores del DOM
-      this.#syncSelectorDom(cuentas);
+      this.#syncSelectorDom(cuentas, cuentaPred?.id_cuenta_principal);
       if (meses.length) this.#syncMesDom(meses);
 
       // Configurar Account Selector

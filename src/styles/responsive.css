@@ -144,3 +144,29 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (prefers-reduced-motion: reduce) {
   #app-sidebar { transition: none !important; }
 }
+
+/* Resumen: cálculo y simulación se abren con clic, teclado o toque. */
+.dashboard-projection-controls {
+  display: grid;
+  gap: .35rem;
+  margin-top: .75rem;
+  text-align: start;
+  min-width: 0;
+}
+.dashboard-projection-controls[hidden],
+.dashboard-projection-refund[hidden] { display: none; }
+.dashboard-projection-controls details { padding: 0 .65rem; border: 1px solid var(--borde, #dbe4f0); border-radius: .75rem; }
+.dashboard-projection-controls summary { padding: .625rem 0; min-height: 42px; cursor: pointer; font-weight: 650; font-size: .9rem; }
+.dashboard-projection-controls summary:focus-visible { outline: 2px solid #335ce6; outline-offset: 3px; }
+.dashboard-projection-controls label { display: block; font-size: .875rem; margin-block: .4rem; }
+.dashboard-projection-controls .input { width: 100%; min-width: 0; font-size: 1rem; }
+.dashboard-projection-lines { margin: .25rem 0 .6rem; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.dashboard-projection-lines div { display: flex; justify-content: space-between; gap: .4rem .75rem; flex-wrap: wrap; padding: .35rem 0; }
+.dashboard-projection-lines dd { margin: 0; }
+.dashboard-projection-lines output { margin-inline-start: .35rem; font-weight: 700; overflow-wrap: anywhere; }
+.dashboard-projection-controls p { margin: .3rem 0 .65rem; }
+#dash-saldo-card .dashboard-saving-tag { color: #12469f; background: #eaf2ff; border-radius: .55rem; padding: .25rem .5rem; width: fit-content; max-width: 100%; }
+@media (max-width: 600px) {
+  .dashboard-projection-controls summary { min-height: 44px; }
+}
+#dash-projection-pending:empty { display: none; }

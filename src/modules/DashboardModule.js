@@ -1,6 +1,7 @@
 import { readSetting, saveSetting } from '../core/FinancialSettings.js';
 import { financialKind } from '../../shared/financial-model.js';
 import { dashboardCurrencyView } from '../../shared/dashboard-currency.js';
+import { dashboardProjection } from '../../shared/dashboard-projection.js';
 import { chartFont } from '../core/DesignSystem.js';
 import { operationInfo, operationBadge, paymentStatus, togglePayment } from '../core/OperationPresentation.js';
 import { ChartFilters, monthKey, movementDimensions, filteredEvolution } from '../core/ChartFilters.js';
@@ -289,23 +290,61 @@ export class DashboardModule extends BaseModule {
     const breakdownIngresosEl = document.getElementById('dash-breakdown-ingresos');
     const breakdownEgresosEl = document.getElementById('dash-breakdown-egresos');
 
+    const plan = App.Store.preferencias?.financial_plans?.[`${App.Store.cuenta}:${currency}:${App.Store.mes}`];
+    const projection = dashboardProjection(kpis, plan?.reserve);
     if (saldoValEl) {
-      saldoValEl.textContent = format(kpis.disponible ?? kpis.resultado);
-      saldoValEl.classList.toggle('negativo', (kpis.disponible ?? kpis.resultado) < 0);
+      saldoValEl.textContent = format(projection.projected);
+      saldoValEl.classList.toggle('negativo', projection.projected < 0);
     }
 
     if (convValEl) {
-      const stamp = quote?.date || '';
-      const date = stamp ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(stamp) ? stamp + 'T12:00:00Z' : stamp) : null;
-      const dateLabel = date && !Number.isNaN(date.getTime())
-        ? ' al ' + date.toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Cordoba' }) : '';
-      const usdLabel = App.Utils.formatearMonedaNativa(view.usdCardTotal, 'USD');
-      const fxNote = !view.usdCardTotal ? '' : view.convertedCount && quote
-        ? ` · Tarjeta USD: ${usdLabel} ≈ ${format(view.convertedCardTotal)} incluidos (oficial venta ${format(quote.rate)}${dateLabel})`
-        : ` · Sin cotización oficial: no incluye ${usdLabel} de tarjeta`;
-      convValEl.textContent = 'Apartado neto: ' + format(kpis.ahorroNeto ?? 0) + ' · Por apartar: ' + format(kpis.ahorroPendiente ?? 0)
-        + (kpis.reintegrosPendientes > 0 ? ' · Reintegros pendientes: −' + format(kpis.reintegrosPendientes) : '')
-        + fxNote;
+      convValEl.textContent = projection.amount
+        ? 'Ahorro proyectado: ' + format(projection.amount)
+        : 'Sin ahorro proyectado';
+      convValEl.classList.toggle('dashboard-saving-tag', projection.amount > 0);
+    }
+    const controls = document.getElementById('dash-projection-controls');
+    if (controls) controls.hidden = document.getElementById('btn-toggle-privacy')?.getAttribute('aria-pressed') === 'true';
+    const pendingEl = document.getElementById('dash-projection-pending');
+    if (pendingEl) pendingEl.textContent = projection.pendingRefunds
+      ? `No incluye ${format(projection.pendingRefunds)} de reintegros pendientes.` : '';
+    const wrap = document.getElementById('dash-projection-calc');
+    if (wrap) {
+      const item = (id, val) => { const el = wrap.querySelector('#' + id); if (el) el.textContent = val; };
+      item('dash-calc-ingresos', format(kpis.ingresos));
+      item('dash-calc-egresos', format(kpis.egresos));
+      item('dash-calc-apartado', format(-projection.netSaved));
+      item('dash-calc-restante', format(-projection.remaining));
+      item('dash-calc-reintegros', format(-projection.pendingRefunds));
+      item('dash-calc-total', format(projection.projected));
+      item('dash-calc-fx', !view.usdCardTotal ? '' : view.convertedCount && quote
+        ? `Tarjeta en USD ya incluida en egresos: ${App.Utils.formatearMonedaNativa(view.usdCardTotal, 'USD')} → ${format(view.convertedCardTotal)} al oficial venta ${format(quote.rate)}${quote.date ? ' (' + String(quote.date).slice(0, 10) + ')' : ''}.`
+        : `No incluye ${App.Utils.formatearMonedaNativa(view.usdCardTotal, 'USD')} de tarjeta: falta cotización oficial.`);
+    }
+
+    const simulator = document.getElementById('dash-saving-simulation');
+    if (simulator) {
+      const context = [App.Store.cuenta, App.Store.mes, currency].join(':');
+      const input = simulator.querySelector('input[type="number"]');
+      const toggle = simulator.querySelector('input[type="checkbox"]');
+      const output = simulator.querySelector('output');
+      const refund = simulator.querySelector('#dash-sim-refund');
+      if (simulator.dataset.context !== context || simulator.dataset.target !== String(projection.amount)) {
+        simulator.open = false;
+        input.value = projection.amount;
+        toggle.checked = false;
+        simulator.dataset.context = context;
+        simulator.dataset.target = projection.amount;
+      }
+      refund.hidden = !projection.pendingRefunds;
+      const update = () => {
+        if (!input.validity.valid) { output.textContent = 'Revisá el importe'; return; }
+        const draft = dashboardProjection(kpis, input.valueAsNumber, !refund.hidden && toggle.checked);
+        output.textContent = format(draft.projected);
+        output.classList.toggle('negativo', draft.projected < 0);
+      };
+      input.oninput = toggle.onchange = update;
+      update();
     }
     if (breakdownIngresosEl) {
       breakdownIngresosEl.textContent = format(kpis.ingresos);
@@ -328,21 +367,6 @@ export class DashboardModule extends BaseModule {
       prev = hist[currIdx - 1];
     } else if (hist.length >= 2) {
       prev = hist[hist.length - 2];
-    }
-
-    const balTrendEl = document.getElementById('dash-balance-trend');
-    if (balTrendEl) {
-      if (prev && typeof prev.balance === 'number' && prev.balance !== 0) {
-        const previous = prev.disponible ?? prev.balance;
-        const diff = (kpis.disponible ?? kpis.resultado ?? 0) - previous;
-        const pct = Math.abs(previous) > 0 ? Math.min(Math.abs((diff / previous) * 100), 999).toFixed(1) : 0;
-        const isUp = diff >= 0;
-        balTrendEl.className = `finset-trend-pill ${isUp ? 'trend-up' : 'trend-down'}`;
-        balTrendEl.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="${isUp ? '18 15 12 9 6 15' : '6 9 12 15 18 9'}"/></svg><span>${isUp ? '+' : '-'}${pct}%</span>`;
-      } else {
-        balTrendEl.className = 'finset-trend-pill trend-up';
-        balTrendEl.innerHTML = '<span>Neto</span>';
-      }
     }
 
     const ingTrendEl = document.getElementById('dash-ingresos-trend');
@@ -379,7 +403,6 @@ export class DashboardModule extends BaseModule {
     this.#renderMovimientos();
     this.#updateMetaKpi();
     this.#updateTcLimitKpi();
-    this.#updateBalanceGoalProgress();
     document.querySelector('.planning-panel')?.dispatchEvent(new Event('planning:refresh'));
   }
 
@@ -417,10 +440,10 @@ export class DashboardModule extends BaseModule {
                   <div class="finset-kpi-icon icon-navy">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
                   </div>
-                  <span class="finset-kpi-title">Te queda según lo cargado</span>
+                  <span class="finset-kpi-title">Disponible proyectado</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
-                  <button class="fhc-visibility-btn" id="btn-toggle-privacy" title="Ocultar/Mostrar saldo" aria-label="Alternar privacidad">
+                  <button class="fhc-visibility-btn" id="btn-toggle-privacy" title="Ocultar/Mostrar saldo" aria-label="Alternar privacidad" aria-pressed="false">
                     <svg id="icon-eye-open" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                     <svg id="icon-eye-closed" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                   </button>
@@ -431,16 +454,30 @@ export class DashboardModule extends BaseModule {
               </div>
               <div class="finset-kpi-value" id="dash-saldo-val">$ 0,00</div>
               <span class="finset-kpi-subtext" id="dash-conversion-val">Disponible después de apartar el ahorro</span>
-              <div class="finset-goal-progress-wrap" id="dash-balance-goal-progress-wrap" style="margin: 6px 0 8px; cursor: pointer;" title="Configurar objetivo de ahorro / margen libre mensual">
-                <div class="finset-goal-progress-bar">
-                  <div class="finset-goal-progress-fill" id="dash-balance-goal-progress-fill" style="width: 0%; background: var(--verde);"></div>
-                </div>
-              </div>
-              <div class="finset-kpi-footer" id="dash-balance-footer-wrap" style="cursor: pointer;" title="Configurar objetivo de ahorro / margen libre mensual">
-                <span class="finset-kpi-subtext" id="dash-balance-goal-sub">Objetivo libre: —</span>
-                <span class="finset-trend-pill trend-up" id="dash-balance-trend">
-                  <span>Neto</span>
-                </span>
+              <div class="dashboard-projection-controls" id="dash-projection-controls" hidden>
+                <p id="dash-projection-pending" class="finset-kpi-subtext"></p>
+                <details id="dash-projection-calc">
+                  <summary>Ver cálculo</summary>
+                  <dl class="dashboard-projection-lines">
+                    <div><dt>Ingresos del mes</dt><dd id="dash-calc-ingresos"></dd></div>
+                    <div><dt>Gastos del mes</dt><dd id="dash-calc-egresos"></dd></div>
+                    <div><dt>Ahorro neto ya apartado</dt><dd id="dash-calc-apartado"></dd></div>
+                    <div><dt>Ahorro que falta apartar</dt><dd id="dash-calc-restante"></dd></div>
+                    <div><dt>Reintegros aún sin cobrar</dt><dd id="dash-calc-reintegros"></dd></div>
+                    <div><dt>Disponible proyectado</dt><dd id="dash-calc-total"></dd></div>
+                  </dl>
+                  <p class="finset-kpi-subtext" id="dash-calc-fx"></p>
+                </details>
+                <details id="dash-saving-simulation">
+                  <summary>Probar otro ahorro</summary>
+                  <label for="dash-sim-target">Ahorro que querés apartar este mes</label>
+                  <input class="input" id="dash-sim-target" type="number" min="0" step="0.01" inputmode="decimal" required>
+                  <label class="dashboard-projection-refund" id="dash-sim-refund" hidden>
+                    <input type="checkbox"> Simular que cobrás el reintegro pendiente
+                  </label>
+                  <div class="dashboard-projection-lines"><strong>Te quedaría</strong> <output for="dash-sim-target" aria-live="polite"></output></div>
+                  <p class="finset-kpi-subtext">Simulación. No guarda cambios ni mueve plata.</p>
+                </details>
               </div>
             </div>
 
@@ -721,7 +758,7 @@ export class DashboardModule extends BaseModule {
   _bindListeners() {
     // Privacy Toggle (Eye button)
     let isPrivacyActive = false;
-    document.getElementById('btn-toggle-privacy')?.addEventListener('click', () => {
+    document.getElementById('btn-toggle-privacy')?.addEventListener('click', (event) => {
       isPrivacyActive = !isPrivacyActive;
       const saldoValEl = document.getElementById('dash-saldo-val');
       const convValEl = document.getElementById('dash-conversion-val');
@@ -734,9 +771,13 @@ export class DashboardModule extends BaseModule {
       if (isPrivacyActive) {
         saldoValEl?.classList.add('privacy-masked');
         convValEl?.classList.add('privacy-masked');
+        document.getElementById('dash-projection-controls')?.setAttribute('hidden','');
+        event.currentTarget.setAttribute('aria-pressed','true');
       } else {
         saldoValEl?.classList.remove('privacy-masked');
         convValEl?.classList.remove('privacy-masked');
+        document.getElementById('dash-projection-controls')?.removeAttribute('hidden');
+        event.currentTarget.setAttribute('aria-pressed','false');
       }
     });
 
@@ -760,15 +801,6 @@ export class DashboardModule extends BaseModule {
     });
     document.getElementById('btn-expand-ahorro')?.addEventListener('click', () => {
       document.querySelector('[data-vista="vista-ahorro"]')?.click();
-    });
-
-    // Balance Goal / Margen Libre modal
-    document.getElementById('dash-balance-goal-progress-wrap')?.addEventListener('click', () => {
-      this.#abrirModalMetaAhorro();
-    });
-    document.getElementById('dash-balance-footer-wrap')?.addEventListener('click', (e) => {
-      if (e.target.closest('#dash-balance-trend')) return;
-      this.#abrirModalMetaAhorro();
     });
 
     // Objetivo de Ahorro modal (Card 4)
@@ -871,6 +903,11 @@ export class DashboardModule extends BaseModule {
       if (last && App.Store.globalCurrency === 'ARS' && last.cuenta === App.Store.cuenta && last.mes === App.Store.mes)
         this._render(last.data);
     });
+    App.Events.on('store:preferencias-changed', () => {
+      const last = this.#lastRender;
+      if (last && last.cuenta === App.Store.cuenta && last.mes === App.Store.mes)
+        this._render(last.data);
+    });
     App.Events.on('store:moneda-changed', () => {
       this.cargar();
     });
@@ -880,7 +917,6 @@ export class DashboardModule extends BaseModule {
     App.Events.on('meta:updated', (meta) => {
       this.#metaAhorro = meta || this.#getMetaAhorro();
       this.#updateMetaKpi();
-      this.#updateBalanceGoalProgress();
     });
     App.Events.on('tope_tc:updated', (tope) => {
       this.#topeTC = tope || this.#getTopeTC();
@@ -899,6 +935,11 @@ export class DashboardModule extends BaseModule {
   }
 
   #mostrarKpiSkeletons() {
+    const controls = document.getElementById('dash-projection-controls');
+    if (controls) controls.hidden = true;
+    for (const panel of document.querySelectorAll('#dash-projection-controls details')) panel.open = false;
+    const previousTag = document.getElementById('dash-conversion-val');
+    if (previousTag) previousTag.textContent = '';
     const saldoValEl = document.getElementById('dash-saldo-val');
     const breakdownIngresosEl = document.getElementById('dash-breakdown-ingresos');
     const breakdownEgresosEl = document.getElementById('dash-breakdown-egresos');
@@ -1316,41 +1357,6 @@ export class DashboardModule extends BaseModule {
     }
   }
 
-  #updateBalanceGoalProgress() {
-    const meta = this.#getMetaAhorro();
-    const saldoNeto = Number(this.#kpisData?.disponible ?? this.#kpisData?.resultado ?? 0);
-    const ingresos = Number(this.#kpisData?.ingresos ?? 0);
-
-    // Meta mensual libre: si el usuario fijó metaAhorroMensual o margenLibreMensual, usarlo; de lo contrario usar un objetivo sugerido (20% de ingresos o montoObjetivo mensualizado)
-    const targetMensual = Number(meta.margenLibreMensual) > 0
-      ? Number(meta.margenLibreMensual)
-      : (ingresos > 0 ? Math.round(ingresos * 0.20) : (Number(meta.montoObjetivo) > 0 ? Math.round(Number(meta.montoObjetivo) / 12) : 500000));
-
-    const fillEl = document.getElementById('dash-balance-goal-progress-fill');
-    const subEl = document.getElementById('dash-balance-goal-sub');
-    if (!fillEl || !subEl) return;
-
-    if (targetMensual <= 0) {
-      fillEl.style.width = '0%';
-      subEl.textContent = 'Objetivo libre: —';
-      return;
-    }
-
-    const pct = Math.max(0, Math.min(Math.round((saldoNeto / targetMensual) * 100), 100));
-    fillEl.style.width = `${pct}%`;
-
-    if (saldoNeto < 0) {
-      fillEl.style.background = 'var(--rojo, #ef4444)';
-      subEl.textContent = `Déficit vs meta: ${this.#formatChartMoney(targetMensual)}`;
-    } else if (pct >= 100) {
-      fillEl.style.background = 'var(--verde, #10b981)';
-      subEl.textContent = `🎯 100% de la meta mensual (${this.#formatChartMoney(targetMensual)})`;
-    } else {
-      fillEl.style.background = pct >= 50 ? 'var(--verde, #10b981)' : 'var(--amarillo, #f59e0b)';
-      subEl.textContent = `${pct}% de meta mensual (${this.#formatChartMoney(targetMensual)})`;
-    }
-  }
-
   #abrirModalMetaAhorro() {
     const meta = this.#getMetaAhorro();
     const modal = new App.Modal('modal-dash-meta-ahorro');
@@ -1368,17 +1374,9 @@ export class DashboardModule extends BaseModule {
           <label>Fondos para este objetivo<select class="input" name="idSubcuenta"><option value="">Ahorros del ámbito</option>${subcuentas.map(s=>`<option value="${App.Utils.escapeHtml(s.id_subcuenta)}" ${s.id_subcuenta===meta.idSubcuenta?'selected':''}>${App.Utils.escapeHtml(s.nombre)}</option>`).join('')}</select></label>
         </div>
         <div class="form-group">
-          <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Objetivo mensual de margen (${App.Store.globalCurrency || 'ARS'})</label>
-          <input class="input" type="number" name="margenLibreMensual" step="1000" min="0" value="${meta.margenLibreMensual || ''}" placeholder="Ej: 500000 (dejar vacío para calcular el 20% de tus ingresos)">
-          <span style="font-size:0.75rem; color:var(--texto-3); margin-top:4px;">Progreso mensual visualizado en la tarjeta de Te queda según lo cargado.</span>
-        </div>
-        <div class="form-group">
           <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Fecha límite acumulada (opcional)</label>
           <input class="input" type="date" name="fechaLimite" value="${meta.fechaLimite || ''}">
           <span style="font-size:0.75rem; color:var(--texto-3); margin-top:4px;">Dejar vacío si no tiene fecha de vencimiento (objetivo definitivo).</span>
-        </div>
-        <div style="background:var(--card-bg, #f8fafc); border:1px solid var(--borde); border-radius:10px; padding:12px; font-size:0.82rem; color:var(--texto-2);">
-          💡 <em>El progreso del Te queda según lo cargado mide cuánto te queda libre respecto a tu meta mensual. También puedes configurar metas reductoras por categoría interactuando con <strong>FluxoAI</strong>.</em>
         </div>
       </form>
     `;
@@ -1391,11 +1389,10 @@ export class DashboardModule extends BaseModule {
         const fd = new FormData(m.getForm());
         const titulo = (fd.get('titulo') || '').trim() || 'Objetivo de Ahorro';
         const montoObjetivo = Number(fd.get('montoObjetivo')) || 3000000;
-        const margenLibreMensual = fd.get('margenLibreMensual') ? Number(fd.get('margenLibreMensual')) : null;
+        const margenLibreMensual = meta.margenLibreMensual || null;
         const fechaLimite = fd.get('fechaLimite') || null;
 
         await this.#saveMetaAhorro({ titulo, montoObjetivo, margenLibreMensual, fechaLimite, idSubcuenta:fd.get('idSubcuenta')||null });
-        this.#updateBalanceGoalProgress();
         App.Toast.success('Objetivos financieros actualizados.');
         m.close();
       }

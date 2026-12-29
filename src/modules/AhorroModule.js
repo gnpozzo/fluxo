@@ -93,7 +93,7 @@ export class AhorroModule extends BaseModule {
     this.#dataCompleta = data;
     const monthlyTarget=App.Store.preferencias?.financial_plans?.[`${App.Store.cuenta}:${this.#vistaActual}:${App.Store.mes}`];
     const targetNote=document.getElementById('aho-monthly-target');
-    if(targetNote)targetNote.textContent=monthlyTarget?.reserve?`Meta del mes: ${App.Utils.formatearMonedaNativa(monthlyTarget.reserve,this.#vistaActual)} · ${monthlyTarget.reserveInformational?'informativa, no reduce el disponible':'reserva activa'}`:'Sin meta mensual definida.';
+    if(targetNote)targetNote.textContent=monthlyTarget?.reserve?`Meta del mes: ${App.Utils.formatearMonedaNativa(monthlyTarget.reserve,this.#vistaActual)} · ${monthlyTarget.reserveInformational?'se descuenta solo del disponible proyectado':'reserva activa'}`:'Sin meta mensual definida.';
     this.#cotizacion   = data.cotizacion;
 
     const { kpis } = data;
@@ -228,7 +228,7 @@ export class AhorroModule extends BaseModule {
 
       <section class="finset-card" aria-label="Ahorro del mes" style="margin-bottom:16px;padding:16px;">
         <h3 class="finset-card-title">Ahorro del mes</h3>
-        <p class="finset-card-subtitle">La meta es una referencia. Solo los aportes registrados se suman a tus alcancías.</p>
+        <p class="finset-card-subtitle">La proyección reduce lo disponible en el Resumen. Solo los aportes registrados se suman a tus alcancías.</p>
         <p class="finset-card-subtitle" id="aho-monthly-target"></p><button type="button" class="btn btn-outline btn-sm" id="aho-planificar-ahorro">Configurar ahorro mensual</button>
       </section>
 
@@ -1077,7 +1077,7 @@ export class AhorroModule extends BaseModule {
         <form class="form-grid"><div class="form-group full-width">
           <label for="aho-plan-reserve">Meta de ahorro en ${moneda}</label>
           <input id="aho-plan-reserve" class="input" type="number" min="0" step="0.01" name="reserve" required value="${Number(plan?.reserve || 0)}">
-          <small>Es una meta informativa: no crea depósitos ni reduce el disponible del Resumen.</small>
+          <small>Se resta del disponible proyectado. No crea un depósito ni cambia tu saldo efectivo.</small>
         </div></form>`,onConfirm:async m=>{
           if (App.Store.cuenta!==cuenta || App.Store.mes!==mes || this.#vistaActual!==moneda) throw new Error('Cambió la cuenta, el mes o la moneda. Abrí el objetivo de nuevo.');
           const reserve = Number(new FormData(m.getForm()).get('reserve'));
@@ -1087,7 +1087,7 @@ export class AhorroModule extends BaseModule {
           for (const pattern of ['FinancialPlan','getDashboardData']) App.API.invalidatePattern(pattern);
           App.Events.emit('data:changed');
           m.close();
-          App.Toast.success('Meta guardada. El disponible no cambió.');
+          App.Toast.success('Ahorro proyectado guardado. No se movió plata.');
         }});
     } catch (e) { App.Toast.error(e.message || 'No se pudo consultar el ahorro del mes.'); }
   }
