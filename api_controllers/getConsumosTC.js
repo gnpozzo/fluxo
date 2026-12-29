@@ -153,6 +153,7 @@ export default async function handler(req, res) {
       success: true,
       kpis: { saldoTotal, incidenciaPersonal, incidenciaFamiliar, saldoSaldado, saldoPendiente },
       pagosMap,
+      tarjetas: tarjetas || [],
       consumos: consumos || []
     });
 

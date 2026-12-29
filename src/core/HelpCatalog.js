@@ -101,6 +101,12 @@ scopes.movimientos={
 };
 scopes.dashboard.ingresos=scopes.dashboard['ingresos totales'];
 scopes.dashboard.gastos=scopes.dashboard['gastos totales'];
+scopes.tarjetas['total en pesos']=entry('Resumen en pesos','Combina por tarjeta el resumen bancario guardado para el vencimiento seleccionado y, si falta, los consumos registrados. No mezcla pesos con dólares; los filtros de la lista no cambian el total de la factura.');
+scopes.tarjetas['total en dolares']=entry('Resumen en dólares','Total nativo por tarjeta y mes de vencimiento. Sin resumen guardado se usa el detalle cargado. La equivalencia al dólar oficial de venta es informativa.');
+scopes.tarjetas['limite mensual']=entry('Límite mensual','Compara todas las tarjetas de esta cuenta con el ingreso del mes y moneda seleccionados. Podés medir todos los consumos o solo los propios y usar como base ingresos o sueldo. No es el límite de crédito del banco.');
+scopes.tarjetas['detalle de facturacion']=entry('Detalle de facturación','El selector superior cambia tarjeta o consolidado. Los consumos propios e imputados muestran los registros; el total oficial puede diferir de ese detalle.');
+scopes.tarjetas['consumos propios']=scopes.tarjetas['gastos personales'];
+
 export const helpTopics={common,scopes};
 export const normalizeHelpLabel=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[*!¿¡]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
 export function resolveHelp(scope,label) {

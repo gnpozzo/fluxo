@@ -18,3 +18,9 @@ Referencia: proyecto Stitch «Fintech UX/UI Benchmark». No se sustituye la apli
 
 ## Comprobación
 `npm run check`, `npm test`, `npm run build`, `BROWSER_PATH=/ruta/chromium npm run test:browser`. Las pruebas de interfaz usan identidad y movimientos sintéticos, no credenciales reales. Prueba de vista previa separada de producción mediante PR #6.
+
+## Etapa 2 — Tarjetas y navegación móvil
+- Única entrada a navegación móvil: Resumen, Tarjetas, Ahorro y Módulos según habilitación. Módulos abre un panel inferior, nunca barra lateral; escritorio/tablet mantienen sidebar/rail. Controles de Resumen más compactos, instrucciones apropiadas para toque.
+- Selector explícito de tarjeta o todas, totales en moneda nativa, desglose y fuente del importe: resumen confirmado según vencimiento (no cierre); en ausencia de resumen, consumos cargados de esa tarjeta. No se suma dos veces ni se mezclan monedas.
+- Límite real mensual desde ingresos de cuenta/mes, categoría Sueldo si se configura, total o titular según imputación. ARS puede incluir USD convertido solo con cotización oficial; USD usa importes nativos, sin inventar tipo de cambio. Margen y exceso explícitos. Las categorías y filtros actúan sobre consumos, no cambian el total del banco.
+- No se alteran movimientos, preferencias ni esquema de datos por publicar la vista previa. Las acciones ya existentes mantienen confirmaciones.

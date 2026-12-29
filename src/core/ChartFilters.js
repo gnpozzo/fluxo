@@ -46,7 +46,7 @@ export class ChartFilters {
     if (!panel) { panel = document.createElement('div'); panel.className = 'chart-filter-status'; root.prepend(panel); }
     panel.replaceChildren();
     const hint = document.createElement('span');
-    hint.textContent = 'Filtrá desde los gráficos o sus etiquetas · Ctrl + clic para sumar'; panel.append(hint);
+    hint.textContent = 'Filtrá desde los gráficos o sus etiquetas'; const modifier = document.createElement('span'); modifier.className='chart-filter-keyboard-hint'; modifier.textContent = ' · Ctrl + clic para sumar'; hint.append(modifier); panel.append(hint);
     for (const [dimension, values] of this.selections) {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'chart-filter-chip';
       button.textContent = [...values].join(', ') + ' ×'; button.title = 'Quitar filtro: ' + dimension;

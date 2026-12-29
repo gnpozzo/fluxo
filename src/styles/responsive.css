@@ -270,3 +270,82 @@ body { font-family: var(--font-ui); }
   #dash-kpi-grid .finset-kpi-card { align-content:start; }
   #dash-kpi-grid .finset-kpi-title-wrap { gap:6px; }
 }
+
+/* Mobile navigation: one bottom bar; the secondary destinations open a bottom sheet. */
+@media (max-width:767px) {
+  .app-header #sidebar-toggle {display:none !important;}
+  #app-sidebar,#app-sidebar.collapsed {
+    position:fixed !important; top:auto !important; bottom:0 !important; left:0 !important; right:0 !important;
+    width:100% !important; height:auto !important; max-height:min(82dvh,640px) !important;
+    border-radius:24px 24px 0 0; border:0; box-shadow:0 -12px 44px rgba(17,24,39,.17);
+    transform:translateY(101%) !important; transition:transform .18s ease !important;
+  }
+  #app-sidebar.sidebar-open {transform:translateY(0) !important;}
+  #app-sidebar .sidebar-brand {min-height:62px; padding:14px 54px 10px 20px !important;}
+  #app-sidebar .sidebar-brand::before {content:"";position:absolute;top:5px;left:calc(50% - 16px);width:32px;height:4px;background:var(--borde);border-radius:20px;}
+  #app-sidebar .sidebar-nav {padding:6px 8px; flex:0 1 auto;}
+  #app-sidebar .nav-item {margin:4px 8px!important; min-height:48px;}
+  #app-sidebar .sidebar-footer {padding:4px 8px max(8px,env(safe-area-inset-bottom));}
+  #dash-kpi-grid #dash-kpi-card-ingresos .finset-kpi-header,
+  #dash-kpi-grid #dash-kpi-card-gastos .finset-kpi-header {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px;}
+  #dash-kpi-grid .finset-kpi-title-wrap {gap:5px;}
+  #dash-kpi-grid #dash-kpi-card-ingresos .finset-kpi-icon,
+  #dash-kpi-grid #dash-kpi-card-gastos .finset-kpi-icon {width:24px;height:24px;flex:0 0 24px;}
+  #dash-kpi-grid #dash-kpi-card-ingresos .finset-arrow-btn,
+  #dash-kpi-grid #dash-kpi-card-gastos .finset-arrow-btn {width:28px; height:28px; padding:0;}
+  #dash-kpi-grid #dash-kpi-card-ingresos .finset-kpi-title,
+  #dash-kpi-grid #dash-kpi-card-gastos .finset-kpi-title {display:flex;align-items:center;flex-wrap:wrap;font-size:12px;line-height:1.2;gap:1px;}
+  #dash-kpi-grid .finset-kpi-footer .finset-kpi-subtext {flex-basis:100%;font-size:11px;}
+  #dash-saldo-card .dashboard-projection-controls {display:flex;flex-wrap:wrap;gap:4px 12px;}
+  #dash-projection-pending {flex:1 1 100%;}
+  #dash-saldo-card .dashboard-projection-controls details:not([open]) {flex:1 1 110px;min-width:0;}
+  #dash-saldo-card .dashboard-projection-controls details[open] {flex:1 1 100%;}
+  #dash-saldo-card .dashboard-projection-controls summary {min-height:34px;font-size:13px;}
+}
+@media (pointer:coarse), (max-width:767px) {.chart-filter-keyboard-hint {display:none;}}
+
+/* Cards · Stitch financial overview and actionable monthly budget. */
+.tc-month-heading {display:flex;align-items:flex-end;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;margin:6px 0 14px;}
+.tc-month-heading h2 {font:800 22px/1.2 Mulish,var(--font-ui);color:var(--texto);margin:0 0 4px;}
+.tc-month-heading p {font-size:12px;color:var(--texto-2);margin:0;}
+.tc-month-heading label {display:grid;gap:4px;font-size:12px;font-weight:700;color:var(--texto-2);min-width:min(100%,240px);}
+#tc-card-picker {width:100%;min-height:44px;font-size:14px;font-weight:650;border-radius:12px;}
+#vista-tarjetas #tc-scorecards-grid {gap:12px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr);}
+#vista-tarjetas #tc-card-kpi-tope {border-color:var(--primary);}
+.tc-limit-target {font-size:11px;color:var(--texto-2);font-weight:600;}
+.tc-limit-metrics {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;border-top:1px solid var(--borde);padding-top:8px;}
+.tc-limit-metrics div {display:grid;gap:3px;min-width:0;}
+.tc-limit-metrics span,.tc-limit-note {font-size:11px;color:var(--texto-2);}
+.tc-limit-metrics strong {font-size:15px;overflow-wrap:anywhere;}
+.tc-limit-note {margin:6px 0 0;line-height:1.35;}
+#tc-limit-bar {margin:6px 0;}
+#tc-edit-limit {color:var(--primary);font-weight:700;}
+.tc-more-actions {position:relative;order:3;}
+.tc-more-actions summary {display:grid;place-items:center;min-height:36px;min-width:36px;border-radius:10px;border:1px solid var(--borde);cursor:pointer;font-size:20px;list-style:none;}
+.tc-more-actions summary::-webkit-details-marker {display:none;}
+.tc-more-actions[open] > button {position:absolute;z-index:8;right:0;top:calc(100% + 4px);min-width:max-content;background:var(--superficie);box-shadow:0 4px 20px rgba(0,0,0,.15);}
+#vista-tarjetas #tc-btn-nuevo-inline {order:0;}
+#vista-tarjetas #tc-btn-importar-inline {order:1;}
+#vista-tarjetas #tc-widget-cards-panel .tc-card-pill {cursor:default;}
+#vista-tarjetas #tc-widget-cards-panel .ux-source-note {line-height:1.45;}
+@media (max-width:1100px) {
+  #vista-tarjetas #tc-scorecards-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+  #tc-card-kpi-tope {grid-column:1/-1;}
+}
+@media (max-width:767px) {
+  .tc-month-heading {margin:4px 0 12px;align-items:stretch;gap:8px;}
+  .tc-month-heading > div {display:none;}
+  .tc-month-heading label {width:100%;}
+  #vista-tarjetas #tc-scorecards-grid {gap:10px;margin-bottom:14px!important;}
+  #vista-tarjetas #tc-card-kpi-ars,#vista-tarjetas #tc-card-kpi-usd {padding:12px;min-height:0;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-header,#vista-tarjetas #tc-card-kpi-usd .finset-kpi-header {gap:4px;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-title,#vista-tarjetas #tc-card-kpi-usd .finset-kpi-title {font-size:12px;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-icon,#vista-tarjetas #tc-card-kpi-usd .finset-kpi-icon {width:25px;height:25px;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-value,#vista-tarjetas #tc-card-kpi-usd .finset-kpi-value {font-size:clamp(15px,4.6vw,25px)!important;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-subtext,#vista-tarjetas #tc-card-kpi-usd .finset-kpi-subtext {font-size:11px;flex:1 1 100%;}
+  #vista-tarjetas #tc-card-kpi-tope .finset-kpi-header {flex-wrap:nowrap;}
+  #vista-tarjetas .tc-header-actions {margin:6px 0!important;}
+  #vista-tarjetas .tc-header-actions > button,#vista-tarjetas .tc-more-actions summary,#tc-edit-limit {min-height:44px;}
+  #vista-tarjetas .tc-header-actions > button {flex:1;white-space:nowrap;}
+  #vista-tarjetas .tc-more-actions summary {width:44px;}
+}

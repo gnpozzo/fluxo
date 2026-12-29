@@ -165,18 +165,18 @@ try {
  await click('.modal-open .modal-x');
  await page.setViewport({width:390,height:844});
  await page.waitForFunction(()=>Math.abs(document.querySelector('.main-wrapper').getBoundingClientRect().left)<1);
- await page.waitForFunction(()=>{const button=document.querySelector('#sidebar-toggle'),r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
- await click('#sidebar-toggle');
+ await page.waitForFunction(()=>{const button=document.querySelector('#mobile-modules'),r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
+ await click('#mobile-modules');
  assert.equal(await page.$eval('#app-sidebar',el=>el.classList.contains('sidebar-open')),true);
- await click('#sidebar-backdrop',{offset:{x:385,y:400}});
- assert.equal(await page.$eval('#app-sidebar',el=>el.classList.contains('sidebar-open')),false);
+ await click('#sidebar-close');
+ await page.waitForFunction(()=>!document.getElementById('app-sidebar').classList.contains('sidebar-open'));
  await page.screenshot({path:'.audit.local/browser-mobile.png',fullPage:true});
  const openNavigation = async width => {
   if(width<=767){
-   await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
-   await click('#sidebar-toggle');
-  }
-  await page.waitForFunction(()=>Math.abs(document.querySelector('#app-sidebar').getBoundingClientRect().left)<1);
+   await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
+   await click('#mobile-modules');
+   await page.waitForFunction(()=>Math.abs(document.getElementById('app-sidebar').getBoundingClientRect().bottom-innerHeight)<2);
+  } else await page.waitForFunction(()=>Math.abs(document.querySelector('#app-sidebar').getBoundingClientRect().left)<1);
  };
  // Exercise the real sidebar and every responsive layout without remote writes.
  await page.setViewport({width:1440,height:960});
@@ -188,14 +188,15 @@ try {
    await page.waitForFunction(name=>document.querySelector('#page-title')?.textContent===name,{},name);
    const chartIds = {Resumen:['dash-widget-moneyflow','dash-widget-categories'],Movimientos:['mov-donut-wrap','mov-evolucion-wrap'],Tarjetas:['tc-widget-moneyflow','tc-widget-categories'],'Gastos compartidos':['cc-widget-moneyflow','cc-widget-categories'],Ahorro:['aho-widget-moneyflow','aho-widget-categories'],Inversiones:['inv-widget-moneyflow','inv-widget-categories']};
    await page.waitForFunction(ids=>ids.every(id=>{const el=document.getElementById(id);return el && el.getBoundingClientRect().height>0 && !el.closest('details:not([open])');}),{},chartIds[name]);
-   if(width<=767) await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+   if(width<=767) await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
    const overflow=await page.evaluate(()=>{const content=document.querySelector('.main-content');return document.documentElement.scrollWidth>innerWidth+2 || content.scrollWidth>content.clientWidth+2;});
    assert.equal(overflow,false,'page overflow in '+name+' at '+width);
    const view={Resumen:'dashboard',Tarjetas:'tarjetas','Gastos compartidos':'cc',Ahorro:'ahorro',Inversiones:'inversiones'}[name];
    await page.waitForNetworkIdle();
    const help='#vista-'+view+' .finset-kpi-title .context-help-trigger';
    await page.waitForSelector(help);
-   await click(help);await page.waitForFunction(()=>!document.getElementById('fluxo-context-help').hidden);
+   await page.$eval('.main-content',el=>el.scrollTop=0);
+   await click(help);await page.waitForFunction(sel=>!document.getElementById('fluxo-context-help').hidden && document.querySelector(sel)?.getAttribute('aria-describedby')==='fluxo-context-help',{},help);
    assert.ok(await page.$eval('#fluxo-context-help',el=>{const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+1 && r.top>=0 && r.bottom<=innerHeight+1;}),'tooltip fits '+name+' '+width);
    assert.equal(await page.$eval(help,el=>el.getAttribute('aria-describedby')),'fluxo-context-help');
    await page.keyboard.press('Escape');assert.equal(await page.$eval('#fluxo-context-help',el=>el.hidden),true);
@@ -208,11 +209,15 @@ try {
   if (!(await page.$eval('#tc-carousel-visual',el=>el.textContent)).includes('Visa QA')) await click('#tc-carousel-next');
   assert.equal(await page.$('#tc-card-select'),null);
   assert.ok((await page.$eval('#tc-carousel-visual',el=>el.textContent)).includes('Visa QA'));
+  assert.equal(await page.$eval('#tc-card-picker',el=>el.value),'QA-CARD');
+  await page.select('#tc-card-picker','');
+  assert.ok((await page.$eval('#tc-carousel-visual',el=>el.textContent)).includes('CONSOLIDADO'));
   assert.equal(await page.$eval('#tc-btn-pagar-resumen',el=>el.disabled),true,'empty statement cannot register payment');
-  assert.equal(await page.$eval('#tc-tope-kpi-val',el=>el.textContent),'Sin base de ingresos');
-  assert.equal(await page.$eval('#tc-btn-vaciar-inline',el=>!!el.closest('details')),false);
+  assert.equal(await page.$eval('#tc-tope-kpi-val',el=>el.textContent),'—');
+  assert.equal(await page.$eval('#tc-btn-vaciar-inline',el=>!!el.closest('details')),true);
   assert.equal(await page.$eval('#tc-btn-vaciar-inline',el=>el.textContent),'Vaciar consumos');
-  if(width<=767) await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+  if(width<=767) await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
+  await page.$eval('.main-content',el=>el.scrollTop=0);
   await page.screenshot({path:'.audit.local/ux-tarjetas-'+width+'.png',fullPage:true});
   if(width===390){
    await page.$eval('#vista-tarjetas .ux-filter-trigger',el=>el.scrollIntoView({block:'center'}));
@@ -289,6 +294,11 @@ try {
  await page.evaluate(()=>App.API.invalidateAll());
  await click('#tab-btn-tarjetas');
  await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();await mod.cargar();mod._render(data);},fixtures.getConsumosTC);
+ await page.waitForFunction(()=>document.getElementById('tc-tope-kpi-val').textContent==='10%');
+ assert.equal(await page.$eval('#tc-limit-amount',el=>el.textContent),'US$ 25,00');
+ assert.equal(await page.$eval('#tc-limit-remaining',el=>el.textContent),'US$ 15,00');
+ assert.equal(await page.$eval('#tc-kpi-val-ars',el=>el.textContent),'$ 20,00');
+ assert.equal(await page.$eval('#tc-kpi-val-usd',el=>el.textContent),'US$ 10,00');
  await click('#tc-btn-pagar-resumen');
  await page.waitForSelector('#modal-tc-pagar-resumen.modal-open');
  const paymentText=await page.$eval('#modal-tc-pagar-resumen .modal-body',el=>el.textContent);
@@ -299,7 +309,7 @@ try {
  await page.setViewport({width:390,height:844});
  for(const [nav,button] of [['nav-btn-dashboard','dash-btn-nuevo-movimiento'],['tab-btn-tarjetas','tc-btn-nuevo-inline'],['tab-btn-cc','cc-btn-nuevo'],['tab-btn-ahorro','aho-btn-nuevo'],['tab-btn-inversiones','inv-btn-nuevo']]){
   await openNavigation(390);await click('#'+nav);
-  await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+  await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
   await click('#'+button);await page.waitForSelector('.modal-open');
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.modal-open')).opacity==='1' && getComputedStyle(document.querySelector('.modal-open .modal-content')).transform==='matrix(1, 0, 0, 1, 0, 0)');
   const fit=await page.$eval('.modal-open .modal-dialog',el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth+2;});
@@ -487,7 +497,7 @@ try {
  await page.waitForFunction(()=>document.getElementById('dash-mov-list').scrollTop>0);
  await page.screenshot({path:'.audit.local/ux-standard-desktop.png'});
  await page.setViewport({width:390,height:844});
- await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+ await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
  await page.waitForFunction(()=>document.getElementById('dash-widget-movimientos').style.height==='');
  await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+2);
  await page.screenshot({path:'.audit.local/ux-standard-mobile.png'});
@@ -517,7 +527,7 @@ try {
  await page.waitForSelector('.salary-detail[open] .salary-tables',{visible:true});
  assert.ok((await page.$eval('.salary-tables',el=>el.textContent)).includes('Base de jubilación complementaria'));
  await page.setViewport({width:390,height:844});
- await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+ await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
  await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+2);
  assert.ok(await page.$eval('.salary-tables',el=>el.clientWidth>0&&el.getBoundingClientRect().right<=innerWidth+2&&getComputedStyle(el).overflowX==='auto'),'receipt table stays inside the mobile viewport and can scroll locally');
  await page.screenshot({path:'.audit.local/salary-mobile.png'});
@@ -568,7 +578,7 @@ try {
  await page.select('.planning-scope','ALL');await page.waitForNetworkIdle();
  assert.equal(await page.$eval('.planning-edit',el=>el.disabled),true);
  await page.select('.planning-scope','QA');await page.waitForNetworkIdle();
- await page.setViewport({width:390,height:844});await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+ await page.setViewport({width:390,height:844});await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
  await page.$eval('.planning-panel',el=>el.scrollIntoView({block:'start'}));
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);
  await click('.planning-edit');await page.waitForSelector('#modal-financial-plan.modal-open');
@@ -724,18 +734,18 @@ try {
   await page.evaluate(async data=>{const mod=await App.Modules.dashboard.load();mod._render(data);},richData);
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('#vista-dashboard')).opacity==='1');
   if(width<=767) {
-   await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+   await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
    assert.ok(await page.$eval('.app-header',el=>el.getBoundingClientRect().height<145),'compact header at '+width);
-   await page.waitForFunction(()=>{const b=document.getElementById('sidebar-toggle'),r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))&&!document.body.classList.contains('modal-active');});
-   await click('#sidebar-toggle');await page.waitForFunction(()=>document.getElementById('sidebar-toggle').getAttribute('aria-expanded')==='true');
+   await page.waitForFunction(()=>{const b=document.getElementById('mobile-modules'),r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))&&!document.body.classList.contains('modal-active');});
+   await click('#mobile-modules');await page.waitForFunction(()=>document.getElementById('mobile-modules').getAttribute('aria-expanded')==='true');
    const drawer=await page.$eval('#app-sidebar',el=>({logos:[...el.querySelectorAll('.sidebar-logo-img')].filter(n=>n.getBoundingClientRect().width>0).length,collapse:getComputedStyle(el.querySelector('.sidebar-collapse-btn')).display,close:getComputedStyle(el.querySelector('.sidebar-close')).display,mainInert:document.querySelector('.main-wrapper').inert}));
    assert.equal(drawer.logos,1,'one logo at '+width);assert.equal(drawer.collapse,'none');assert.notEqual(drawer.close,'none');assert.ok(drawer.mainInert);
-   await page.waitForFunction(()=>Math.abs(document.getElementById('app-sidebar').getBoundingClientRect().left)<1);
+   await page.waitForFunction(()=>Math.abs(document.getElementById('app-sidebar').getBoundingClientRect().bottom-innerHeight)<2);
    if(width===390)await page.screenshot({path:'.audit.local/responsive-drawer-390.png'});
    await click('#sidebar-close');await page.waitForFunction(()=>document.getElementById('app-sidebar').inert);
-   assert.equal(await page.$eval('#sidebar-toggle',el=>el.getAttribute('aria-expanded')),'false');
-   await click('#sidebar-toggle');await page.keyboard.press('Escape');await page.waitForFunction(()=>document.getElementById('app-sidebar').inert);
-   await page.waitForFunction(()=>document.querySelector('#app-sidebar').getBoundingClientRect().right<=0);
+   assert.equal(await page.$eval('#mobile-modules',el=>el.getAttribute('aria-expanded')),'false');
+   await click('#mobile-modules');await page.keyboard.press('Escape');await page.waitForFunction(()=>document.getElementById('app-sidebar').inert);
+   await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
   }
   const result=await page.evaluate(()=>{
    const boxes=nodes=>[...nodes].map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
@@ -768,6 +778,7 @@ try {
  await phone.waitForSelector('#dash-mov-list [data-id="RESP-MANUAL"]');
  assert.equal(await phone.evaluate(()=>document.documentElement.clientWidth),412,'mobile layout viewport matches CSS width');
  assert.ok(await phone.$eval('.app-header',el=>el.getBoundingClientRect().height<145));
+ assert.equal(await phone.$eval('#sidebar-toggle',el=>getComputedStyle(el).display),'none','no second navigation trigger');
  assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2 || document.querySelector('.main-content').scrollWidth>document.querySelector('.main-content').clientWidth+2),false);
  const phoneHelp='#dash-kpi-grid .context-help-trigger';
  await phone.waitForSelector(phoneHelp);await phone.tap(phoneHelp);
@@ -778,7 +789,7 @@ try {
  await phone.screenshot({path:'.audit.local/responsive-android-top.png'});
  await phone.$eval('#dash-widget-movimientos',el=>el.scrollIntoView({block:'start'}));
  await phone.screenshot({path:'.audit.local/responsive-android-ledger.png'});
- await phone.locator('#sidebar-toggle').click();await phone.waitForFunction(()=>Math.abs(document.getElementById('app-sidebar').getBoundingClientRect().left)<1);
+ await phone.locator('#mobile-modules').click();await phone.waitForFunction(()=>Math.abs(document.getElementById('app-sidebar').getBoundingClientRect().bottom-innerHeight)<2);
  await phone.screenshot({path:'.audit.local/responsive-android-drawer.png'});
  await phone.locator('#sidebar-close').click();
  await phone.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
@@ -792,7 +803,7 @@ try {
  await page.setViewport({width:390,height:844});await page.waitForNetworkIdle();
  await page.evaluate(()=>window.toggleAppTheme());
  assert.equal(await page.$eval('html',el=>el.dataset.theme),'dark');
- await click('#sidebar-toggle');await page.waitForFunction(()=>document.getElementById('sidebar-toggle').getAttribute('aria-expanded')==='true');
+ await click('#mobile-modules');await page.waitForFunction(()=>document.getElementById('mobile-modules').getAttribute('aria-expanded')==='true');
  const darkLogos=await page.$eval('#app-sidebar',el=>[...el.querySelectorAll('.sidebar-logo-img')].filter(n=>n.getBoundingClientRect().width>0).map(n=>n.className));
  assert.equal(darkLogos.length,1);assert.ok(darkLogos[0].includes('logo-dark'));
  await click('#sidebar-close');
