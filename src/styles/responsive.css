@@ -349,3 +349,17 @@ body { font-family: var(--font-ui); }
   #vista-tarjetas .tc-header-actions > button {flex:1;white-space:nowrap;}
   #vista-tarjetas .tc-more-actions summary {width:44px;}
 }
+@media (max-width:767px) {
+  #vista-tarjetas #tc-card-kpi-ars .finset-arrow-btn {display:none;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-title-wrap,
+  #vista-tarjetas #tc-card-kpi-usd .finset-kpi-title-wrap {display:flex;align-items:center;gap:5px;flex:1 1 auto;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-title,
+  #vista-tarjetas #tc-card-kpi-usd .finset-kpi-title {font-size:12px!important;line-height:1.3;display:flex;flex-wrap:wrap;align-items:center;gap:2px;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-header,
+  #vista-tarjetas #tc-card-kpi-usd .finset-kpi-header {min-height:42px;}
+  #vista-tarjetas #tc-card-kpi-ars,#vista-tarjetas #tc-card-kpi-usd {align-content:start;}
+}
+@media (max-width:359px) {
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-icon,
+  #vista-tarjetas #tc-card-kpi-usd .finset-kpi-icon {display:none;}
+}
