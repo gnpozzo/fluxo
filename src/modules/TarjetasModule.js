@@ -1305,18 +1305,35 @@ export class TarjetasModule extends BaseModule {
 
   #updateTcVisual() {
     const strip = document.getElementById('tc-card-strip');
+    const previousScroll = strip.scrollLeft;
     const escape = App.Utils.escapeHtml;
     const currency = App.Store.globalCurrency || 'ARS';
     document.getElementById('tc-active-card-count').textContent =
       this.#tarjetas.length === 1 ? '1 tarjeta activa' : `${this.#tarjetas.length} tarjetas activas`;
-    strip.innerHTML = this._tcList.map((item, index) => `
+    strip.innerHTML = this._tcList.map((item, index) => {
+      const lastFour = item.ultimos_4_digitos || item.ultimos_4;
+      const brand = [item.marca || item.red, lastFour && '•••• ' + lastFour].filter(Boolean).join(' ');
+      const mobileName = item.isConsolidado ? 'Consolidado' : [item.nombre, lastFour].filter(Boolean).join(' · ');
+      return `
       <button type="button" class="tc-strip-card" data-tc-select="${escape(item.id_tarjeta ?? '')}" aria-pressed="${index === this.#tcIndex}">
-        <span class="tc-strip-brand">${escape(item.isConsolidado ? 'Consolidado' : [item.marca || item.red, (item.ultimos_4_digitos || item.ultimos_4) && '•••• ' + (item.ultimos_4_digitos || item.ultimos_4)].filter(Boolean).join(' ') || item.nombre)}
+        <span class="tc-strip-brand">${escape(item.isConsolidado ? 'Consolidado' : brand || item.nombre)}
           ${item.isConsolidado ? App.Icons.get('categoryView', 'icon-sm') : '<i aria-hidden="true"></i>'}</span>
-        <span>${escape(item.nombre)}</span>
+        <span class="tc-strip-name">${escape(item.nombre)}</span>
+        <span class="tc-strip-mobile-name">${escape(mobileName)}</span>
         <strong>${App.Utils.formatearMonedaNativa(currency === 'USD' ? item.totalUsd : item.totalArs, currency)}</strong>
-      </button>`).join('');
+      </button>`;
+    }).join('');
 
+    if (strip.scrollWidth > strip.clientWidth) {
+      strip.scrollLeft = previousScroll;
+      const selected = strip.querySelector('[aria-pressed="true"]');
+      if (selected) {
+        const card = selected.getBoundingClientRect();
+        const visible = strip.getBoundingClientRect();
+        if (card.left < visible.left) strip.scrollLeft += card.left - visible.left;
+        else if (card.right > visible.right) strip.scrollLeft += card.right - visible.right;
+      }
+    }
   }
 
   #updateSubcards() {
@@ -1475,9 +1492,16 @@ export class TarjetasModule extends BaseModule {
     account.value = state.account;
     const draft = () => ({ ...defaults, ...Object.fromEntries(new FormData(form)), last: form.elements.last.checked });
     const confirm = modal.el.querySelector('.modal-confirm');
+    const badge = document.createElement('span');
+    badge.className = 'dash-filter-count tc-mobile-filter-count';
+    modal.el.querySelector('.modal-title').append(badge);
     const update = () => {
-      const count = this.#purchaseResults(draft()).items.length;
+      const filters = draft();
+      const count = this.#purchaseResults(filters).items.length;
       confirm.textContent = `Aplicar filtros (${count} ${count === 1 ? 'consumo' : 'consumos'})`;
+      const active = this.#activePurchaseFilterCount(filters);
+      badge.textContent = active;
+      badge.hidden = !active;
     };
     form.addEventListener('change', update);
     form.addEventListener('submit', event => { event.preventDefault(); confirm.click(); });
@@ -1498,12 +1522,16 @@ export class TarjetasModule extends BaseModule {
     update();
   }
 
+  #activePurchaseFilterCount(state) {
+    return [state.mode !== 'ALL', state.last, state.card, state.view !== 'list', state.category,
+      state.account, state.currency !== 'ALL', state.order !== 'recent'].filter(Boolean).length;
+  }
+
   #filterConsumos() {
     const state = this.#purchaseState();
     const { items: displayConsumos, taxes: taxConsumos } = this.#purchaseResults(state, this.#selectedCategorias);
     const trigger = document.getElementById('tc-purchase-filters');
-    const active = [state.mode !== 'ALL', state.last, state.card, state.view !== 'list', state.category,
-      state.account, state.currency !== 'ALL', state.order !== 'recent'].filter(Boolean).length;
+    const active = this.#activePurchaseFilterCount(state);
     const count = trigger.querySelector('.dash-filter-count');
     count.hidden = !active;
     count.textContent = active;

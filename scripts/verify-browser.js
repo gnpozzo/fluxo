@@ -879,7 +879,7 @@ try {
  await page.waitForFunction(()=>!document.querySelector('#modal-spending-limits.modal-open') && !document.querySelector('[data-objective-category="EDU"] progress'));
  assert.ok(await page.$eval('#dash-mov-list',el=>el.textContent.includes('Adoratrices')));
 
- for(const width of [320,360,390,412,600,768,820,1024,1440]) {
+ for(const width of [320,360,390,412,600,767,768,820,1024,1440]) {
   await page.setViewport({width,height:900});
   await page.waitForNetworkIdle();
   await page.evaluate(async data=>{const mod=await App.Modules.dashboard.load();mod._render(data);},richData);
@@ -897,6 +897,11 @@ try {
    assert.equal(await page.$eval('#mobile-modules',el=>el.getAttribute('aria-expanded')),'false');
    await click('#mobile-modules');await page.keyboard.press('Escape');await page.waitForFunction(()=>document.getElementById('app-sidebar').inert);
    await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
+  }
+  if ([767,768].includes(width)) {
+   await click('#dash-ledger-filters');
+   assert.equal(await page.$eval('#modal-filtros-vista-dashboard .modal-dialog',el=>Math.round(el.getBoundingClientRect().width)),width===767?767:420);
+   await click('#modal-filtros-vista-dashboard .modal-x');
   }
   const result=await page.evaluate(()=>{
    const boxes=nodes=>[...nodes].map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
@@ -957,6 +962,28 @@ try {
  assert.equal(await phone.evaluate(()=>document.documentElement.clientWidth),412,'mobile layout viewport matches CSS width');
  assert.ok(await phone.$eval('.app-header',el=>el.getBoundingClientRect().height<145));
  assert.equal(await phone.$eval('#sidebar-toggle',el=>getComputedStyle(el).display),'none','no second navigation trigger');
+ assert.equal(await phone.$eval('#btn-header-gemini',el=>getComputedStyle(el).display),'none');
+ assert.equal(await phone.$eval('#mobile-nav',el=>el.lastElementChild.id),'mobile-nav-fluxo-ai');
+ await phone.locator('#mobile-nav-fluxo-ai').click();
+ await phone.waitForSelector('#gemini-panel.open');
+ await phone.locator('#gemini-panel-close').click();
+ assert.equal(await phone.evaluate(()=>document.activeElement.id),'mobile-nav-fluxo-ai');
+ const verifyMobileFilters=async (trigger,id)=>{
+   await phone.locator(trigger).click();
+   await phone.waitForFunction(id=>{
+     const drawer=document.querySelector(id+'.modal-open');
+     if(!drawer)return false;
+     const panel=drawer.querySelector('.modal-content').getBoundingClientRect();
+     const close=drawer.querySelector('.modal-x').getBoundingClientRect();
+     const title=drawer.querySelector('.modal-title').getBoundingClientRect();
+     return Math.abs(panel.left)<1 && Math.abs(panel.right-innerWidth)<1 && close.right<=title.left;
+   },{},id);
+   assert.ok(await phone.$eval(id+' .modal-confirm',el=>el.textContent.startsWith('Aplicar filtros (')));
+   await phone.screenshot({path:`.audit.local/mobile-${id.slice(1)}.png`});
+   await phone.locator(id+' .modal-x').click();
+   await phone.waitForFunction(id=>!document.querySelector(id+'.modal-open'),{},id);
+ };
+ await verifyMobileFilters('#dash-ledger-filters','#modal-filtros-vista-dashboard');
  assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2 || document.querySelector('.main-content').scrollWidth>document.querySelector('.main-content').clientWidth+2),false);
  const phoneHelp='#dash-kpi-grid .context-help-trigger';
  await phone.waitForSelector(phoneHelp);await phone.tap(phoneHelp);
@@ -974,6 +1001,21 @@ try {
  await phone.locator('#mobile-nav [data-vista="vista-tarjetas"]').click();
  await phone.waitForFunction(()=>document.querySelector('#page-title').textContent==='Tarjetas');
  assert.equal(await phone.$eval('#mobile-nav [data-vista="vista-tarjetas"]',el=>el.getAttribute('aria-current')),'page');
+ await phone.waitForNetworkIdle();
+ await phone.evaluate(async data=>{
+   const today=App.Store.mes;
+   const mod=await App.Modules.tarjetas.load();
+   mod._render({...data,consumos:data.consumos.map(row=>({...row,fecha:today+row.fecha.slice(7)}))});
+ },{...tcData,consumos:longPurchases.slice(0,6)});
+ await phone.waitForSelector('.tc-strip-card[aria-pressed="true"] .tc-strip-mobile-name',{visible:true});
+ assert.equal(await phone.$eval('#tc-card-strip',el=>getComputedStyle(el).display),'flex');
+ assert.ok(await phone.$eval('#tc-card-kpi-tope',el=>el.getBoundingClientRect().height<90));
+ assert.equal(await phone.$$eval('#tc-consumos-list .tc-purchase-row',nodes=>nodes.length),4);
+ assert.ok(await phone.$eval('#tc-consumos-list',el=>el.scrollHeight<=el.clientHeight+1));
+ await phone.screenshot({path:'.audit.local/mobile-tarjetas.png'});
+ await phone.locator('#tc-show-purchases').click();
+ assert.equal(await phone.$$eval('#tc-consumos-list .tc-purchase-row',nodes=>nodes.length),6);
+ await verifyMobileFilters('#tc-purchase-filters','#modal-filtros-vista-tarjetas');
  await phone.locator('#mobile-modules').click();
  await phone.waitForFunction(()=>!document.querySelector('#app-sidebar').inert);
  await phone.locator('#sidebar-close').click();

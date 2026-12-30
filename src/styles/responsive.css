@@ -838,7 +838,8 @@ body { font-family: var(--font-ui); }
 .tc-strip-brand i { flex: 0 0 8px; height: 8px; border-radius: 50%; background: #4338ca; }
 .tc-strip-card:nth-child(3n) i { background: #1d195d; }
 .tc-strip-card:nth-child(4n) i { background: #047857; }
-.tc-strip-card > span:nth-child(2) { font-size: 12px; }
+.tc-strip-name { font-size: 12px; }
+.tc-strip-mobile-name, .dash-filter-count.tc-mobile-filter-count { display: none; }
 .tc-strip-card strong { font-size: 18px; font-variant-numeric: tabular-nums; }
 #vista-tarjetas #tc-scorecards-grid { margin: 0 !important; }
 #vista-tarjetas #tc-consumos-badge { color: var(--texto); border: 0; background: transparent; padding: 0; }
@@ -906,4 +907,92 @@ html[data-theme="dark"] #app-sidebar .logo-light {
 #vista-tarjetas #tc-view-billing { min-height: 34px; color: var(--primary); }
 @media (min-width: 1201px) {
   #vista-tarjetas .ux-analytics-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
+}
+
+@media (max-width: 767px) {
+  .app-header #btn-header-gemini { display: none !important; }
+  #mobile-nav-fluxo-ai { color: var(--primary); }
+
+  #vista-dashboard .finset-dashboard { gap: 12px; }
+  #vista-dashboard .dash-first-use-guide:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 3px;
+    padding: 8px 10px;
+  }
+  #vista-dashboard .dash-guide-mark { width: 24px; height: 24px; }
+  #vista-dashboard #dash-guide-close { display: none; }
+  #vista-dashboard .dash-first-use-guide p { font-size: 11px; line-height: 1.4; }
+  #vista-dashboard #dash-guide-ok { grid-column: 2; grid-row: 1 / span 2; min-height: 44px; }
+  #vista-dashboard :is(#dash-kpi-card-ingresos, #dash-kpi-card-gastos) { min-height: 0; padding: 10px; }
+
+  #vista-tarjetas .tc-card-strip {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    padding: 3px 3px 5px;
+  }
+  #vista-tarjetas .tc-strip-card {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    max-width: 100%;
+    min-height: 44px;
+    border-radius: var(--r-full);
+    padding: 6px 12px;
+  }
+  #vista-tarjetas .tc-strip-card > :not(.tc-strip-mobile-name) { display: none; }
+  #vista-tarjetas .tc-strip-mobile-name { display: block; font-size: 12px; font-weight: 650; }
+  #vista-tarjetas .tc-card-strip-title > span { display: none; }
+  #vista-tarjetas .tc-card-strip-links { width: 100%; justify-content: space-between; }
+  #vista-tarjetas #tc-view-billing { min-height: 40px; }
+  #vista-tarjetas #tc-scorecards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #vista-tarjetas :is(#tc-card-kpi-ars, #tc-card-kpi-usd) .finset-kpi-title {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  #vista-tarjetas #tc-card-kpi-tope { grid-column: 1 / -1; }
+  #vista-tarjetas #tc-card-kpi-tope.tc-optional-goal { min-height: 0; padding: 4px 10px; border-color: var(--borde); }
+  #vista-tarjetas #tc-card-kpi-tope.tc-optional-goal .finset-kpi-header { margin: 0; }
+  .main-wrapper:has(#pill-ars.active) #tc-card-kpi-ars,
+  .main-wrapper:has(#pill-usd.active) #tc-card-kpi-usd { background: var(--primary-tint); }
+  #vista-tarjetas .tc-header-actions { width: auto; margin: 0 0 0 auto !important; }
+  #vista-tarjetas #tc-widget-consumos .dh-drilldown-left { min-width: 0 !important; }
+
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-dialog { width: 100% !important; }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-content { border-inline: 0; }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-header {
+    gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+  }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-header .modal-x {
+    order: -1;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+  }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-title { font-size: 15px; }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-body { overscroll-behavior: contain; }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-footer {
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-confirm { min-height: 48px; }
+  .dash-filter-reset, .dash-filter-form .dash-filter-choice { min-height: 44px; }
+  .dash-filter-form .dash-filter-choice { font-size: 13px; }
+  .dash-filter-views .dash-filter-choice { min-height: 54px; }
+  #modal-filtros-vista-tarjetas .tc-last-installment { border: 1px solid var(--borde); background: var(--fondo); }
+  #modal-filtros-vista-tarjetas .tc-last-installment:has(input:checked) {
+    border-color: var(--primary);
+    background: var(--primary-tint);
+  }
+  .dash-filter-count.tc-mobile-filter-count:not([hidden]) { display: inline-grid; }
+}
+
+@media (min-width: 360px) and (max-width: 767px) {
+  .app-header #tc-btn-nuevo-inline { padding-inline: 9px; }
+  .app-header #tc-btn-nuevo-inline > span:last-child { display: inline; }
 }
