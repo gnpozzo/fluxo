@@ -1,24 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import advisor from '../api_controllers/aiAdvisor.js';
+import { callGemini } from '../api_lib/gemini.js';
 
 test('salary questions reach Gemini when market data has no featured securities',async()=>{
   const oldFetch=globalThis.fetch,oldKey=process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY='test-key-not-a-credential';
-  let generated=0, timeouts=0, prompt='';
+  let generated=0, catalogRequests=0, timeouts=0, prompt='';
+  const attemptedModels = [];
   globalThis.fetch=async(url,options)=>{
     if(String(url).includes('dolarapi.com')) return Response.json([]);
     if(String(url).includes(':generateContent')) {
       generated++;
+      attemptedModels.push(new URL(url).pathname.split('/').at(-1).split(':')[0]);
       assert.ok(options.signal instanceof AbortSignal);
       if (timeouts > 0) {
         timeouts--;
         throw new DOMException('Tiempo agotado', 'TimeoutError');
       }
-      prompt=JSON.parse(options.body).system_instruction.parts[0].text;
+      const payload = JSON.parse(options.body);
+      prompt = (payload.system_instruction || payload.systemInstruction).parts[0].text;
       return Response.json({candidates:[{content:{parts:[{text:'No tenés una fecha de aguinaldo registrada.'}]}}]});
     }
-    if(String(url).includes('/models?')) return Response.json({models:[{name:'models/gemini-2.5-flash',supportedGenerationMethods:['generateContent']}]});
+    if (new URL(url).pathname === '/v1beta/models') {
+      catalogRequests++;
+      const model = name => ({name: 'models/' + name, supportedGenerationMethods: ['generateContent']});
+      return new URL(url).searchParams.has('pageToken')
+        ? Response.json({models: [model('gemini-3.10-flash'), model('gemini-99-flash-image')]})
+        : Response.json({models: [model('gemini-3.9-flash')], nextPageToken: 'page-2'});
+    }
     throw new Error('Unexpected external request');
   };
   const db={from(table){
@@ -32,6 +42,8 @@ test('salary questions reach Gemini when market data has no featured securities'
     await advisor({method:'POST',body:{message:'cuando cobro el aguinaldo?',cuentaId:'mine',mes:'2026-12'},user:{id:'owner'},db},res);
     assert.equal(res.code,200,JSON.stringify(res.body));
     assert.equal(res.body.success,true);assert.equal(generated,1);
+    assert.deepEqual(attemptedModels, ['gemini-flash-latest']);
+    assert.equal(catalogRequests, 0, 'the official alias does not need a catalog request');
     assert.match(res.body.reply,/aguinaldo/);
     assert(!prompt.includes('undefined'),'No unavailable market field should leak as undefined');
 
@@ -40,6 +52,8 @@ test('salary questions reach Gemini when market data has no featured securities'
     await advisor(request,res);
     assert.equal(res.code,200,JSON.stringify(res.body));
     assert.equal(generated,3,'a model timeout falls back to another model');
+    assert.deepEqual(attemptedModels.slice(1), ['gemini-flash-latest', 'gemini-3.10-flash']);
+    assert.equal(catalogRequests, 2, 'the fallback considers every catalog page');
 
     timeouts = 10;
     await advisor(request,res);
@@ -47,6 +61,13 @@ test('salary questions reach Gemini when market data has no featured securities'
     assert.equal(res.body.success,false);
     assert.match(res.body.error,/tardó demasiado/);
     assert.equal(generated,6,'fallback is capped at three attempts per request');
+
+    timeouts = 0;
+    const reply = await callGemini(process.env.GEMINI_API_KEY, 'Devolvé un diagnóstico.', [
+      { role: 'user', parts: [{ text: 'Aguinaldo' }] }
+    ], 'application/json');
+    assert.match(reply, /aguinaldo/);
+    assert.equal(attemptedModels.at(-1), 'gemini-flash-latest', 'shared consumers use the same alias');
   } finally {
     globalThis.fetch=oldFetch;
     if(oldKey===undefined) delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=oldKey;

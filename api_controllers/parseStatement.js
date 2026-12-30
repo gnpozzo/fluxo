@@ -602,8 +602,7 @@ Debes responder ÚNICAMENTE con un JSON con el siguiente formato, sin bloques de
       }
       parts.push({ text: `Nombre del archivo subido: "${fileName || 'resumen.pdf'}". Hoy es ${currentDateStr}. Extrae los datos y transacciones de este resumen respetando estrictamente el año ${docYear}.` });
 
-      const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-      const contentText = await callGemini(geminiKey, modelName, systemInstruction, [{ role: 'user', parts }], 'application/json', 35000);
+      const contentText = await callGemini(geminiKey, systemInstruction, [{ role: 'user', parts }], 'application/json', 35000);
 
       try {
         extractedData = JSON.parse(contentText);
@@ -1123,8 +1122,7 @@ Responde ÚNICAMENTE con un JSON con el array "matches":
           categorias: (categorias || []).map(c => ({ id: c.id_categoria, nombre: c.nombre }))
         });
 
-        const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-        const aiRespText = await callGemini(geminiKey, modelName, promptSystem, [{ role: 'user', parts: [{ text: userPrompt }] }], 'application/json', 15000);
+        const aiRespText = await callGemini(geminiKey, promptSystem, [{ role: 'user', parts: [{ text: userPrompt }] }], 'application/json', 15000);
         const parsedAi = JSON.parse(aiRespText);
         if (Array.isArray(parsedAi?.matches)) {
           parsedAi.matches.forEach(m => {

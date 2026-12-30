@@ -870,7 +870,6 @@ Debes responder ÚNICAMENTE con un JSON con el siguiente formato, sin bloques de
 }
 `;
 
-        const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 
         const pdfHistory = [
           {
@@ -889,7 +888,7 @@ Debes responder ÚNICAMENTE con un JSON con el siguiente formato, sin bloques de
           }
         ];
 
-        const contentText = await callGemini(geminiKey, modelName, systemInstruction, pdfHistory, 'application/json');
+        const contentText = await callGemini(geminiKey, systemInstruction, pdfHistory, 'application/json');
         
         let parsedResult;
         try {
@@ -1182,8 +1181,7 @@ IMPORTANTE: Devuelve únicamente un objeto JSON válido, sin Markdown (no uses b
     });
 
     // Call Gemini with the conversation history
-    const modelName = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-    const contentText = await callGemini(geminiKey, modelName, systemInstruction, history, 'application/json');
+    const contentText = await callGemini(geminiKey, systemInstruction, history, 'application/json');
 
     let parsedResult;
     try {
@@ -1535,7 +1533,6 @@ ${JSON.stringify((movs || []).map(m => ({ fecha: m.fecha, desc: m.descripcion, m
 
       const answerText = await callGemini(
         geminiKey, 
-        modelName, 
         null, 
         queryMessages
       );

@@ -4,7 +4,7 @@ import { summarize, savingAvailability, financialKind } from '../shared/financia
 import { readAll } from '../api_lib/read-all.js';
 import { monthBounds } from '../shared/finance.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
-import { getDynamicGeminiFlashModels, DEFAULT_FLASH_MODELS } from '../api_lib/gemini.js';
+import { geminiModels } from '../api_lib/gemini.js';
 import XLSX from 'xlsx';
 
 const TIMEOUT_MESSAGE = 'FluxoAI tardó demasiado en responder. Volvé a intentar con el mismo mensaje.';
@@ -409,14 +409,11 @@ FORMATO: Escribe con elegancia, precisión profesional en español y negritas de
       parts: userTextParts
     });
 
-    const dynamicModels = await getDynamicGeminiFlashModels(apiKey, deadline);
-    const modelsToTry = [...new Set([process.env.GEMINI_MODEL, ...dynamicModels, ...DEFAULT_FLASH_MODELS])]
-      .filter(Boolean).slice(0, 3);
     const body = JSON.stringify({ system_instruction: { parts: [{ text: systemPrompt }] }, contents });
 
     let replyText;
     let timedOut = false;
-    for (const model of modelsToTry) {
+    for await (const model of geminiModels(apiKey, deadline)) {
       if (deadline.aborted) break;
       const attempt = AbortSignal.any([deadline, AbortSignal.timeout(18_000)]);
       try {
