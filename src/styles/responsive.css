@@ -370,3 +370,8 @@ body { font-family: var(--font-ui); }
 @media (max-width:767px) {
   #toast-container .toast.toast-leaving {pointer-events:none;}
 }
+@media (max-width:767px) {
+  /* Success notices are informational: they never intercept the next action. */
+  #toast-container .toast-success {pointer-events:none;}
+  #toast-container .toast-success:not(.toast-leaving) .toast-close {pointer-events:auto;}
+}
