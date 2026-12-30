@@ -553,7 +553,6 @@ body { font-family: var(--font-ui); }
     --panel-padding: 18px;
     --panel-radius: 12px;
     gap: var(--panel-gap);
-    max-width: 1152px;
   }
   #vista-dashboard #dash-kpi-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

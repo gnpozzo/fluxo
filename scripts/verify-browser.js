@@ -203,7 +203,8 @@ try {
  };
  // Exercise the real sidebar and every responsive layout without remote writes.
  await page.setViewport({width:1440,height:960});
- for(const width of [1440,1024,768,390]){
+ for(const width of [1920,1440,1024,768,390]){
+  let summaryBounds;
   await page.setViewport({width,height:960});
   for(const [name,id] of [['Resumen','nav-btn-dashboard'],['Tarjetas','tab-btn-tarjetas'],['Gastos compartidos','tab-btn-cc'],['Ahorro','tab-btn-ahorro'],['Inversiones','tab-btn-inversiones']]){
    await openNavigation(width);
@@ -214,6 +215,18 @@ try {
    if(width<=767) await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
    const overflow=await page.evaluate(()=>{const content=document.querySelector('.main-content');return document.documentElement.scrollWidth>innerWidth+2 || content.scrollWidth>content.clientWidth+2;});
    assert.equal(overflow,false,'page overflow in '+name+' at '+width);
+   const bounds = await page.$eval('.main-content > .vista-container.active', el => {
+    const rect = el.getBoundingClientRect();
+    return {left: rect.left, right: rect.right, width: rect.width};
+   });
+   if (name === 'Resumen') {
+    summaryBounds = bounds;
+    if (width === 1920) assert.equal(bounds.width, 1152);
+   } else {
+    assert.ok(Math.abs(bounds.left - summaryBounds.left) < 2 && Math.abs(bounds.right - summaryBounds.right) < 2,
+      name+' uses the same horizontal bounds as Resumen at '+width);
+   }
+
    const view={Resumen:'dashboard',Tarjetas:'tarjetas','Gastos compartidos':'cc',Ahorro:'ahorro',Inversiones:'inversiones'}[name];
    await page.waitForNetworkIdle();
    const help='#vista-'+view+' .finset-kpi-title .context-help-trigger';
@@ -221,7 +234,6 @@ try {
    await page.$eval('.main-content',el=>el.scrollTop=0);
    await click(help);await page.waitForFunction(sel=>!document.getElementById('fluxo-context-help').hidden && document.querySelector(sel)?.getAttribute('aria-describedby')==='fluxo-context-help',{},help);
    assert.ok(await page.$eval('#fluxo-context-help',el=>{const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+1 && r.top>=0 && r.bottom<=innerHeight+1;}),'tooltip fits '+name+' '+width);
-   assert.equal(await page.$eval(help,el=>el.getAttribute('aria-describedby')),'fluxo-context-help');
    await page.keyboard.press('Escape');assert.equal(await page.$eval('#fluxo-context-help',el=>el.hidden),true);
    await page.mouse.move(0,0);
 

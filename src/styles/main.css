@@ -652,10 +652,6 @@ p  { font-size: 0.9rem;  color: var(--texto-2); }
   scrollbar-color: var(--borde) transparent;
   position: relative;
 }
-.main-content > .vista-container.active {
-  max-width: var(--max-w, 1760px);
-  margin: 0 auto;
-}
 .main-content::-webkit-scrollbar { width: 6px; }
 .main-content::-webkit-scrollbar-thumb {
   background: var(--borde);
@@ -2942,9 +2938,9 @@ body {
 }
 
 .main-content > .vista-container.active {
-  max-width: 1760px !important;
-  width: 100% !important;
-  margin: 0 auto !important;
+  width: 100%;
+  max-width: 1152px;
+  margin-inline: auto;
 }
 
 @media (max-width: 768px) {
@@ -3226,8 +3222,6 @@ body {
   flex-direction: column;
   gap: 22px;
   width: 100%;
-  max-width: 1760px;
-  margin: 0 auto;
   padding-bottom: 40px;
 }
 
