@@ -996,8 +996,6 @@ html[data-theme="dark"] #app-sidebar .logo-light {
   #vista-tarjetas #tc-card-kpi-tope { grid-column: 1 / -1; }
   #vista-tarjetas #tc-card-kpi-tope.tc-optional-goal { min-height: 0; padding: 4px 10px; border-color: var(--borde); }
   #vista-tarjetas #tc-card-kpi-tope.tc-optional-goal .finset-kpi-header { margin: 0; }
-  .main-wrapper:has(#pill-ars.active) #tc-card-kpi-ars,
-  .main-wrapper:has(#pill-usd.active) #tc-card-kpi-usd { background: var(--primary-tint); }
   #vista-tarjetas .tc-header-actions { width: auto; margin: 0 0 0 auto !important; }
   #vista-tarjetas #tc-widget-consumos .dh-drilldown-left { min-width: 0 !important; }
 

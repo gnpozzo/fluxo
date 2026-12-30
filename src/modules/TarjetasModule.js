@@ -237,9 +237,15 @@ export class TarjetasModule extends BaseModule {
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               </button>
       </div>
+      <aside class="tc-mobile-guide" id="tc-mobile-guide" hidden>
+        <strong>${App.Icons.get('credit_card', 'icon-sm')} Cómo leer tus tarjetas</strong>
+        <button type="button" class="btn btn-ghost btn-sm" id="tc-mobile-guide-close" aria-label="Cerrar ayuda">${App.Icons.get('close', 'icon-sm')}</button>
+        <p>Consultá tus consumos en pesos y dólares, revisá los próximos vencimientos e importá el resumen del banco.</p>
+      </aside>
       <section class="tc-month-heading" aria-label="Selección de tarjeta">
         <div class="tc-card-strip-title"><span>Seleccioná una tarjeta o mirá el consolidado</span><div class="tc-card-strip-links">
           <span id="tc-active-card-count"></span>
+          <button type="button" class="btn btn-ghost btn-sm tc-mobile-guide-button" id="tc-mobile-guide-open" aria-label="Ayuda de Tarjetas" aria-controls="tc-mobile-guide" aria-expanded="false">${App.Icons.get('info', 'icon-sm')}</button>
           <button type="button" class="btn btn-ghost btn-sm" id="tc-view-billing">Ver facturación ${App.Icons.get('chevronDown', 'icon-sm')}</button>
         </div></div>
         <div id="tc-card-strip" class="tc-card-strip"></div>
@@ -249,6 +255,7 @@ export class TarjetasModule extends BaseModule {
 
         <!-- Card 1: Consumos Totales (ARS) -->
         <div class="finset-kpi-card" id="tc-card-kpi-ars">
+          <div class="tc-mobile-hero-heading"><span id="tc-mobile-card-name"></span>${App.Icons.get('credit_card', 'icon-sm')}</div>
           <div class="finset-kpi-header">
             <div class="finset-kpi-title-wrap">
               <div class="finset-kpi-icon icon-blue">
@@ -315,6 +322,11 @@ export class TarjetasModule extends BaseModule {
           <p class="tc-limit-note" id="tc-limit-basis"></p>
         </div>
 
+        <button type="button" class="finset-kpi-card tc-mobile-import" id="tc-mobile-import">
+          ${App.Icons.get('cloud_upload', 'icon-sm')}
+          <strong>Importar resumen</strong>
+          <span>Archivo del banco</span>
+        </button>
       </div>
 
       <!-- ═══ ROW 2: ANALYTICS & INSIGHTS (Money Flow + Top Categorías) ═══ -->
@@ -1034,6 +1046,21 @@ export class TarjetasModule extends BaseModule {
     const vista = document.getElementById(this.vistaId);
     document.getElementById('tc-btn-nuevo-inline')?.addEventListener('click', () => this.#abrirModalAlta());
     document.getElementById('tc-btn-importar-inline')?.addEventListener('click', () => this.#abrirModalImportar());
+    document.getElementById('tc-mobile-import')?.addEventListener('click', () => this.#abrirModalImportar());
+    const guide = document.getElementById('tc-mobile-guide');
+    const guideToggle = document.getElementById('tc-mobile-guide-open');
+    const guideKey = 'fluxo-cards-first-use:' + (App.Auth?.user?.id || 'anonymous');
+    const showGuide = show => {
+      guide.hidden = !show;
+      guideToggle.setAttribute('aria-expanded', String(show));
+    };
+    showGuide(localStorage.getItem(guideKey) !== 'dismissed');
+    guideToggle.onclick = () => showGuide(guide.hidden);
+    document.getElementById('tc-mobile-guide-close').onclick = () => {
+      showGuide(false);
+      guideToggle.focus();
+      localStorage.setItem(guideKey, 'dismissed');
+    };
     if (vista) {
       vista.addEventListener('click', (e) => {
         const btn = e.target.closest('button');
@@ -1282,6 +1309,7 @@ export class TarjetasModule extends BaseModule {
     const previousScroll = strip.scrollLeft;
     const escape = App.Utils.escapeHtml;
     const currency = App.Store.globalCurrency || 'ARS';
+    document.getElementById('tc-mobile-card-name').textContent = this.#selectedTcId ? this._tcList[this.#tcIndex]?.nombre || '' : 'Consolidado · Todas';
     document.getElementById('tc-active-card-count').textContent =
       this.#tarjetas.length === 1 ? '1 tarjeta activa' : `${this.#tarjetas.length} tarjetas activas`;
     strip.innerHTML = this._tcList.map((item, index) => {
@@ -1371,11 +1399,11 @@ export class TarjetasModule extends BaseModule {
 
   #purchaseState() {
     return { mode: this.#consumosFilter, last: this.#lastInstallment, card: this.#selectedTcId || '',
-      view: this.#cardListView, category: [...this.#selectedCategorias][0] || '',
+      view: this.#cardListView, categories: this.#selectedCategorias,
       account: this.#selectedCuentaId || '', currency: this.#cardCurrency, order: this.#cardOrder };
   }
 
-  #purchaseResults(state, categories = state.category ? new Set([state.category]) : new Set()) {
+  #purchaseResults(state) {
     const context = [App.Store.cuenta, App.Store.mes].join(':');
     const source = this.#cross.has('mes') && this.#projectionContext === context && this.#projectionRows
       ? this.#projectionRows : this.#allConsumos;
@@ -1383,7 +1411,7 @@ export class TarjetasModule extends BaseModule {
     const pool = this.#cross.apply(source, this.#chartDimensions()).filter(row => {
       if (currency !== 'ALL' && (row.moneda || 'ARS') !== currency) return false;
       if (state.card && row.id_tarjeta !== state.card) return false;
-      if (categories.size && !categories.has(row.categoria_nombre || 'General')) return false;
+      if (state.categories.size && !state.categories.has(row.categoria_nombre || 'General')) return false;
       if (state.account === 'sin_imputar') return !row.imputado;
       if (state.account === 'personal') return row.imputado && (!row.es_incidencia_externa || row.id_cuenta_imputada === App.Store.cuenta);
       return !state.account || row.id_cuenta_imputada === state.account;
@@ -1417,14 +1445,14 @@ export class TarjetasModule extends BaseModule {
   #openPurchaseFilters() {
     const modal = this.#purchaseFiltersModal ??= new App.Modal('modal-filtros-vista-tarjetas');
     const state = this.#purchaseState();
-    const defaults = { mode: 'ALL', card: '', view: 'list', category: '', account: '', currency: 'ALL', order: 'recent' };
+    const defaults = { mode: 'ALL', card: '', view: 'list', account: '', currency: 'ALL', order: 'recent' };
     const escape = App.Utils.escapeHtml;
-    const choices = (name, entries) => entries.map(([value, label, icon = '']) =>
+    const choices = (name, entries) => entries.map(([value, label, icon = '', caption = '']) =>
       `<label class="dash-filter-choice"><input type="radio" name="${name}" value="${escape(value)}" ${state[name] === value ? 'checked' : ''}>
-        ${icon}<span>${escape(label)}</span></label>`).join('');
+        ${icon}<span>${escape(label)}${caption ? `<small>${escape(caption)}</small>` : ''}</span></label>`).join('');
     const categories = [...new Set([
       ...this.#allConsumos.filter(row => !this.#isTaxConsumo(row)).map(row => row.categoria_nombre || 'General'),
-      state.category
+      ...state.categories
     ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
     modal.open({
       titulo: 'Filtros de tarjetas', icono: 'sliders', cancelLabel: '', confirmLabel: 'Aplicar filtros',
@@ -1434,11 +1462,14 @@ export class TarjetasModule extends BaseModule {
           <label class="dash-filter-choice tc-last-installment"><input type="checkbox" name="last" ${state.last ? 'checked' : ''}>
             ${App.Icons.get('clock', 'icon-sm')} Sólo última cuota</label>
         </fieldset>
-        <fieldset><legend>Tarjeta</legend>${choices('card', [['', 'Todas'], ...this.#tarjetas.map(card =>
-          [card.id_tarjeta, card.nombre, App.Icons.get('card', 'icon-sm')])])}</fieldset>
+        <fieldset><legend>Tarjeta</legend>${choices('card', [['', 'Todas'], ...this.#tarjetas.map((card, index) =>
+          [card.id_tarjeta, card.nombre, `<span class="tc-filter-card-dot" data-color="${index % 3}" aria-hidden="true"></span>`])])}</fieldset>
         <fieldset class="dash-filter-views"><legend>Vista de resultados</legend>
-          ${choices('view', [['list', 'Lista', App.Icons.get('listView', 'icon-sm')], ['category', 'Por categoría', App.Icons.get('categoryView', 'icon-sm')]])}</fieldset>
-        <fieldset><legend>Categorías</legend>${choices('category', [['', 'Todas'], ...categories.map(name => [name, name, categoryIcon(name)])])}</fieldset>
+          ${choices('view', [['list', 'Lista', App.Icons.get('listView', 'icon-sm'), 'Cronológica'], ['category', 'Por categoría', App.Icons.get('categoryView', 'icon-sm'), 'Agrupada']])}</fieldset>
+        <fieldset class="tc-filter-categories"><legend>Categorías <small class="tc-filter-category-count" aria-live="polite"></small></legend>
+          <button type="button" class="dash-filter-choice tc-filter-all-categories">Todas</button>
+          ${categories.map(name => `<label class="dash-filter-choice"><input type="checkbox" name="category" value="${escape(name)}" ${state.categories.has(name) ? 'checked' : ''}>
+          ${categoryIcon(name)}<span>${escape(name)}</span></label>`).join('')}</fieldset>
         <fieldset><legend>Moneda</legend>${choices('currency', [['ALL', 'ARS y USD'], ['ARS', 'Sólo ARS'], ['USD', 'Sólo USD']])}</fieldset>
         <fieldset class="dash-filter-order"><legend>Ordenar por</legend>
           ${choices('order', [['recent', 'Más recientes primero'], ['amount', 'Mayor monto primero'], ['due', 'Cuotas por vencer primero']])}</fieldset>
@@ -1453,7 +1484,7 @@ export class TarjetasModule extends BaseModule {
         this.#cardCurrency = next.currency;
         this.#cardOrder = next.order;
         this.#selectedCuentaId = next.account;
-        this.#selectedCategorias = new Set(next.category ? [next.category] : []);
+        this.#selectedCategorias = next.categories;
         this.#showAllPurchases = false;
         document.getElementById('tc-cuenta-filter').value = next.account;
         this.#onCategoryFilterChanged();
@@ -1464,7 +1495,13 @@ export class TarjetasModule extends BaseModule {
     const account = form.elements.account;
     account.append(...Array.from(document.getElementById('tc-cuenta-filter').options, option => option.cloneNode(true)));
     account.value = state.account;
-    const draft = () => ({ ...defaults, ...Object.fromEntries(new FormData(form)), last: form.elements.last.checked });
+    const categoryInputs = [...form.querySelectorAll('[name="category"]')];
+    const allCategories = form.querySelector('.tc-filter-all-categories');
+    const categoryCount = form.querySelector('.tc-filter-category-count');
+    const draft = () => {
+      const data = new FormData(form);
+      return { ...defaults, ...Object.fromEntries(data), last: form.elements.last.checked, categories: new Set(data.getAll('category')) };
+    };
     const confirm = modal.el.querySelector('.modal-confirm');
     const badge = document.createElement('span');
     badge.className = 'dash-filter-count tc-mobile-filter-count';
@@ -1476,7 +1513,12 @@ export class TarjetasModule extends BaseModule {
       const active = this.#activePurchaseFilterCount(filters);
       badge.textContent = active;
       badge.hidden = !active;
+      const selected = filters.categories.size;
+      categoryCount.textContent = selected ? `${selected} ${selected === 1 ? 'seleccionada' : 'seleccionadas'}` : '';
+      allCategories.setAttribute('aria-pressed', String(!selected));
     };
+    const clearCategories = () => categoryInputs.forEach(input => { input.checked = false; });
+    allCategories.onclick = () => { clearCategories(); update(); };
     form.addEventListener('change', update);
     form.addEventListener('submit', event => { event.preventDefault(); confirm.click(); });
     modal.el.querySelector('.dash-filter-reset')?.remove();
@@ -1491,19 +1533,20 @@ export class TarjetasModule extends BaseModule {
       }
       account.value = '';
       form.elements.last.checked = false;
+      clearCategories();
       update();
     });
     update();
   }
 
   #activePurchaseFilterCount(state) {
-    return [state.mode !== 'ALL', state.last, state.card, state.view !== 'list', state.category,
+    return [state.mode !== 'ALL', state.last, state.card, state.view !== 'list', state.categories.size,
       state.account, state.currency !== 'ALL', state.order !== 'recent'].filter(Boolean).length;
   }
 
   #filterConsumos() {
     const state = this.#purchaseState();
-    const { items: displayConsumos, taxes: taxConsumos } = this.#purchaseResults(state, this.#selectedCategorias);
+    const { items: displayConsumos, taxes: taxConsumos } = this.#purchaseResults(state);
     const trigger = document.getElementById('tc-purchase-filters');
     const active = this.#activePurchaseFilterCount(state);
     const count = trigger.querySelector('.dash-filter-count');

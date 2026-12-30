@@ -414,7 +414,7 @@ class AppInit {
     const changed=this.#tabActivo!==vistaId;
     this.#tabActivo = vistaId;
     if(changed){App.Toast?.dismissSuccess?.();const content=document.querySelector('.main-content');if(content)content.scrollTop=0;}
-    const titles={'vista-planificacion':'Aumentos salariales','vista-dashboard':'Resumen','vista-movimientos':'Movimientos','vista-tarjetas':'Tarjetas','vista-cc':'Gastos compartidos','vista-ahorro':'Ahorro','vista-inversiones':'Inversiones'};
+    const titles={'vista-planificacion':'Simulador','vista-dashboard':'Resumen','vista-movimientos':'Movimientos','vista-tarjetas':'Tarjetas','vista-cc':'Gastos compartidos','vista-ahorro':'Ahorro','vista-inversiones':'Inversiones'};
     const title=document.getElementById('page-title');
     if(title) title.textContent=titles[vistaId] || 'Configuración';
 

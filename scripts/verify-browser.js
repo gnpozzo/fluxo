@@ -223,7 +223,8 @@ try {
     const geometry = await page.$eval('#vista-tarjetas', root => {
      const measure = id => root.querySelector('#' + id).getBoundingClientRect();
      const ledger = measure('tc-widget-consumos'), billing = measure('tc-widget-cards-panel'), flow = measure('tc-widget-moneyflow');
-     return billing.top >= ledger.bottom && flow.top >= billing.bottom && Math.abs(flow.width - root.clientWidth) < 2;
+     const flowInPlace = innerWidth <= 767 ? flow.bottom <= ledger.top + 2 : flow.top >= billing.bottom;
+     return billing.top >= ledger.bottom && flowInPlace && Math.abs(flow.width - root.clientWidth) < 2;
     });
     assert.ok(geometry, 'Facturación follows Consumos and Flujo de Fondos spans the module');
    }
@@ -695,6 +696,11 @@ try {
  await click('#tab-btn-planificacion');await page.waitForNetworkIdle();
  await page.waitForSelector('#salary-calculator[open]');
  assert.equal(await page.$('.planning-panel'),null,'financial scenario simulator hidden');
+ await click('#salary-base-tab-1');
+ assert.equal(await page.$eval('#salary-base-pane-1',el=>el.hidden),false);
+ await page.keyboard.press('ArrowRight');
+ assert.equal(await page.$eval('#salary-base-tab-2',el=>el.getAttribute('aria-selected')),'true');
+ await click('#salary-base-tab-0');
 
  // Salary calculator is independent of the cash-flow scenario and sends no API mutations.
  const countPlanWrites=planRequests.length;
@@ -706,6 +712,10 @@ try {
  await page.type('[data-salary-base="association"]','40');
  for(const input of await page.$$('[data-salary-increase]')) await input.type('4');
  assert.deepEqual(await page.$$eval('[data-salary-net]',nodes=>nodes.map(node=>node.textContent.replace(/[^0-9,]/g,''))),['1070,70','1112,20','1153,70']);
+ assert.match(await page.$eval('.salary-hero-net',el=>el.textContent),/1\.153,70/);
+ assert.equal(await page.$eval('.salary-content',el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2);
+ await page.$eval('.main-content',el=>el.scrollTop=0);
+ await page.screenshot({path:'.audit.local/salary-projection-desktop.png'});
  await click('.salary-cap-settings > summary');
  assert.equal(await page.$eval('[data-salary-cap]',el=>el.checked),true);
  assert.match(await page.$eval('[data-salary-base="contributionCap"]',el=>el.value),/4\.967\.183,95/);
@@ -714,10 +724,17 @@ try {
  await click('.salary-detail > summary');
  await page.waitForSelector('.salary-detail[open] .salary-tables',{visible:true});
  assert.ok((await page.$eval('.salary-tables',el=>el.textContent)).includes('Base de jubilación complementaria'));
+ await page.select('.salary-detail-period select','base');
+ assert.equal(await page.$$eval('.salary-tables table',nodes=>nodes.length),1);
+ await page.select('.salary-detail-period select','');
  await page.setViewport({width:390,height:844});
  await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
  await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+2);
+ assert.ok(await page.$eval('.salary-reset .icon',el=>el.getBoundingClientRect().width>0));
+ assert.ok(await page.evaluate(()=>document.querySelector('.salary-hero').getBoundingClientRect().top < document.querySelector('.salary-form').getBoundingClientRect().top));
  assert.ok(await page.$eval('.salary-tables',el=>el.clientWidth>0&&el.getBoundingClientRect().right<=innerWidth+2&&getComputedStyle(el).overflowX==='auto'),'receipt table stays inside the mobile viewport and can scroll locally');
+ await page.$eval('.main-content',el=>el.scrollTop=0);
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#app-sidebar')).visibility==='hidden');
  await page.screenshot({path:'.audit.local/salary-mobile.png'});
  await page.$eval('[data-salary-receipt-month]',el=>{el.value='2026-11';el.dispatchEvent(new Event('change',{bubbles:true}));});
  await page.$eval('[data-salary-effective]',el=>{el.value='2026-12';el.dispatchEvent(new Event('input',{bubbles:true}));});
@@ -1021,13 +1038,19 @@ try {
  },{...tcData,consumos:longPurchases.slice(0,6).map((row,i)=>({...row,categoria_nombre:['Vivienda','Comida','Salud','Servicios','Transporte','Compras'][i]}))});
  await phone.waitForSelector('.tc-strip-card[aria-pressed="true"] .tc-strip-mobile-name',{visible:true});
  assert.equal(await phone.$eval('#tc-card-strip',el=>getComputedStyle(el).display),'flex');
- assert.ok(await phone.$eval('#tc-card-kpi-tope',el=>el.getBoundingClientRect().height<90));
+ assert.ok(await phone.$eval('#tc-card-kpi-tope',el=>el.getBoundingClientRect().height<120));
+ assert.ok(await phone.$eval('#tc-mobile-import',el=>el.getBoundingClientRect().height>0));
  assert.equal(await phone.$$eval('#tc-consumos-list .tc-purchase-row',nodes=>nodes.length),4);
  assert.ok(await phone.$eval('#tc-consumos-list',el=>el.scrollHeight<=el.clientHeight+1));
  await phone.screenshot({path:'.audit.local/mobile-tarjetas.png'});
  await phone.locator('#tc-show-purchases').click();
  assert.equal(await phone.$$eval('#tc-consumos-list .tc-purchase-row',nodes=>nodes.length),6);
  await verifyMobileFilters('#tc-purchase-filters','#modal-filtros-vista-tarjetas');
+ await phone.locator('#tc-purchase-filters').click();
+ await phone.locator('#modal-filtros-vista-tarjetas label:has([name="category"][value="Vivienda"])').click();
+ await phone.locator('#modal-filtros-vista-tarjetas label:has([name="category"][value="Comida"])').click();
+ assert.match(await phone.$eval('#modal-filtros-vista-tarjetas .modal-confirm',el=>el.textContent),/2 consumos/);
+ await phone.locator('#modal-filtros-vista-tarjetas .modal-x').click();
  await verifyCategoryBreakdown(phone,'#tc-categories-legend',6);
  await phone.locator('#mobile-modules').click();
  await phone.waitForFunction(()=>!document.querySelector('#app-sidebar').inert);

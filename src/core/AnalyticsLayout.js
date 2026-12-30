@@ -33,7 +33,18 @@ export function mountAnalyticsLayout(root, moduleId) {
   auxiliary.classList.add('ux-auxiliary-panels');
   if (!auxiliary.children.length) auxiliary.remove();
 
-  if (moduleId === 'tarjetas') return;
+  if (moduleId === 'tarjetas') {
+    const phone = window.matchMedia('(max-width: 767px)');
+    const placeFlow = () => {
+      const next = phone.matches ? layout : auxiliary.nextElementSibling;
+      if (next !== evolution && evolution.nextElementSibling !== next) root.insertBefore(evolution, next);
+    };
+    const observer = new ResizeObserver(placeFlow);
+    observer.observe(root);
+    observers.set(root, observer);
+    placeFlow();
+    return;
+  }
 
   const desktop = window.matchMedia('(min-width: 1201px)');
   const heightReference = moduleId === 'dashboard' ? categories : aside;
