@@ -1,3 +1,4 @@
+import { categoryIcon } from '../core/CategoryIcons.js';
 import { readSetting, saveSetting } from '../core/FinancialSettings.js';
 import { cardMonthSummary, assessCardLimit, externalCardCharge } from '../../shared/card-month.js';
 import { cardProjection } from '../../shared/financial-model.js';
@@ -56,6 +57,12 @@ export class TarjetasModule extends BaseModule {
   #currentView = 'mes';
   #moneyFlowPeriod = '6M';
   #catMetric = 'gastos';
+  #cardListView = 'list';
+  #cardOrder = 'recent';
+  #cardCurrency = 'ALL';
+  #lastInstallment = false;
+  #showAllPurchases = false;
+  #purchaseFiltersModal;
   #consumosFilter = 'ALL';
   #consumosSearch = '';
   #tcIndex = 0;
@@ -117,7 +124,6 @@ export class TarjetasModule extends BaseModule {
     const { fechaInicio, fechaFin } = this.#calcFechas(mes);
     this.#mostrarKpiSkeletons();
     this.#table?.showSkeleton(5);
-    document.getElementById('tc-card-picker')?.setAttribute('disabled','');
     const account = App.Store.cuentas.find(a=>a.id_cuenta_principal===cuenta);
     const acceptIncome = data => {
       if (!current() || !data?.success || !Array.isArray(data.movimientos)) return;
@@ -223,11 +229,18 @@ export class TarjetasModule extends BaseModule {
     if (!vista) return;
 
     vista.innerHTML = `
+      <div class="tc-top-actions">
+              <button type="button" class="btn-icon-pill" id="tc-btn-importar-inline" data-tooltip="Importar resumen" aria-label="Importar resumen">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </button>
+
+              <button type="button" class="btn-icon-pill btn-icon-primary" id="tc-btn-nuevo-inline" data-tooltip="Nuevo consumo" aria-label="Nuevo consumo">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </button>
+      </div>
       <section class="tc-month-heading" aria-label="Selección de tarjeta">
-        <div><h2>Mis tarjetas</h2><p>Cierre, vencimientos y consumos del mes seleccionado.</p></div>
-        <label for="tc-card-picker">Ver tarjeta
-          <select class="input" id="tc-card-picker" disabled><option value="">Todas las tarjetas</option></select>
-        </label>
+        <div class="tc-card-strip-title"><span>Seleccioná una tarjeta o mirá el consolidado</span><span id="tc-active-card-count"></span></div>
+        <div id="tc-card-strip" class="tc-card-strip"></div>
       </section>
       <!-- ═══ ROW 1: SCORECARDS FINSET (3 Columns) ═══ -->
       <div class="finset-kpi-grid" id="tc-scorecards-grid" style="margin-bottom: 24px;">
@@ -239,7 +252,7 @@ export class TarjetasModule extends BaseModule {
               <div class="finset-kpi-icon icon-blue">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
               </div>
-              <span class="finset-kpi-title">Total en pesos</span>
+              <span class="finset-kpi-title">Consumos del mes</span>
             </div>
             <button class="finset-arrow-btn" id="tc-btn-filter-ars" title="Ver consumos">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
@@ -259,7 +272,7 @@ export class TarjetasModule extends BaseModule {
               <div class="finset-kpi-icon icon-cyan">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
               </div>
-              <span class="finset-kpi-title">Total en dólares</span>
+              <span class="finset-kpi-title">Consumos en dólares</span>
             </div>
           </div>
           <div class="finset-kpi-value" id="tc-kpi-val-usd">US$ 0,00</div>
@@ -320,7 +333,7 @@ export class TarjetasModule extends BaseModule {
               </div>
             </div>
           </div>
-          <div style="position:relative; width:100%; height:230px; margin: 4px 0;">
+          <div class="tc-flow-canvas">
             <canvas id="tc-moneyflow-canvas"></canvas>
           </div>
           <div class="finset-chart-summary" id="tc-moneyflow-summary"></div>
@@ -374,35 +387,25 @@ export class TarjetasModule extends BaseModule {
 
               <span class="tc-header-sep"></span>
 
-              <button type="button" class="btn-icon-pill" id="tc-btn-importar-inline" data-tooltip="Importar resumen" aria-label="Importar resumen">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-              </button>
-
-              <button type="button" class="btn-icon-pill btn-icon-primary" id="tc-btn-nuevo-inline" data-tooltip="Nuevo consumo" aria-label="Nuevo consumo">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              </button>
             </div>
           </div>
 
           <!-- Toolbar (Tabs segmentation + Search + Dropdown filters) -->
           <div class="tc-toolbar-row">
-            <div class="dh-filter-tabs" id="tc-consumos-tabs" style="margin:0;">
-              <button class="dh-tab-btn active" data-filter="ALL" id="tc-tab-all">Todos</button>
-              <button class="dh-tab-btn" data-filter="CUOTAS" id="tc-tab-cuotas">En Cuotas</button>
-              <button class="dh-tab-btn" data-filter="COMUN" id="tc-tab-comun">Pago Único</button>
-            </div>
-
             <div class="tc-filter-controls">
               <div class="dh-search-box" style="margin:0;">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input type="text" id="tc-consumos-search" placeholder="Buscar..." class="finset-search-input">
+                <input type="text" id="tc-consumos-search" placeholder="Buscar comercio o categoría…" class="finset-search-input">
               </div>
 
-              <select id="tc-cat-filter" class="finset-select-sm" title="Filtrar por categoría">
+              <button type="button" class="btn btn-outline btn-sm ux-filter-trigger" id="tc-purchase-filters" aria-haspopup="dialog">
+                ${App.Icons.get('sliders', 'icon-sm')} Filtros <span class="dash-filter-count" hidden></span>
+              </button>
+              <select hidden id="tc-cat-filter" class="finset-select-sm" title="Filtrar por categoría">
                 <option value="ALL">Categoría: Todas</option>
               </select>
 
-              <select id="tc-cuenta-filter" class="finset-select-sm" title="Filtrar por cuenta imputada">
+              <select hidden id="tc-cuenta-filter" class="finset-select-sm" title="Filtrar por cuenta imputada">
                 <option value="">Cuenta: Todas</option>
                 <option value="personal">Cuenta Titular / Propios</option>
               </select>
@@ -420,19 +423,6 @@ export class TarjetasModule extends BaseModule {
             <div class="finset-card-title-wrap">
               <h3 class="finset-card-title">Detalle de facturación</h3>
               <span class="finset-card-subtitle" id="tc-card-panel-sub">Consumos propios, imputados y estado de pago</span>
-            </div>
-          </div>
-
-          <!-- Interactive Plastic Card Carousel (Same format as Dashboard) -->
-          <div class="bc-preview-wrap" style="padding: 10px 0 6px;">
-            <div class="dash-tc-carousel">
-              <button class="dash-tc-arrow" id="tc-carousel-prev" title="Tarjeta anterior" type="button">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
-              </button>
-              <div class="dash-tc-visual" id="tc-carousel-visual"></div>
-              <button class="dash-tc-arrow" id="tc-carousel-next" title="Siguiente tarjeta" type="button">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-              </button>
             </div>
           </div>
 
@@ -1053,14 +1043,16 @@ export class TarjetasModule extends BaseModule {
 
   _bindListeners() {
     const vista = document.getElementById(this.vistaId);
+    document.getElementById('tc-btn-nuevo-inline')?.addEventListener('click', () => this.#abrirModalAlta());
+    document.getElementById('tc-btn-importar-inline')?.addEventListener('click', () => this.#abrirModalImportar());
     if (vista) {
       vista.addEventListener('click', (e) => {
         const btn = e.target.closest('button');
         if (!btn) return;
 
-        if (btn.id === 'tc-btn-nuevo' || btn.id === 'tc-btn-nuevo-inline') {
+        if (btn.id === 'tc-btn-nuevo') {
           this.#abrirModalAlta();
-        } else if (btn.id === 'tc-btn-importar' || btn.id === 'tc-btn-importar-inline') {
+        } else if (btn.id === 'tc-btn-importar') {
           this.#abrirModalImportar();
         } else if (btn.id === 'tc-btn-vaciar' || btn.id === 'tc-btn-vaciar-inline') {
           this.#confirmarVaciarConsumos();
@@ -1070,28 +1062,21 @@ export class TarjetasModule extends BaseModule {
           e.stopPropagation();
           const id = btn.dataset.togglePagoTc;
           if (id) this.#togglePagoTc(id, btn);
-        } else if (btn.id === 'tc-carousel-prev') {
-          this.#navigateTc(-1);
-        } else if (btn.id === 'tc-carousel-next') {
-          this.#navigateTc(1);
         } else if (btn.id === 'tc-btn-filter-ars') {
           document.getElementById('tc-widget-consumos')?.scrollIntoView({ behavior: 'smooth' });
         }
       });
 
-      // Filter tabs (Todos, En Cuotas, Pago Único)
-      document.getElementById('tc-consumos-tabs')?.querySelectorAll('.dh-tab-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          document.querySelectorAll('#tc-consumos-tabs .dh-tab-btn').forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          this.#consumosFilter = btn.dataset.filter || 'ALL';
-          this.#filterConsumos();
-        });
+      document.getElementById('tc-purchase-filters')?.addEventListener('click', () => this.#openPurchaseFilters());
+      document.getElementById('tc-card-strip')?.addEventListener('click', event => {
+        const card = event.target.closest('[data-tc-select]');
+        if (card) this.#selectCard(card.dataset.tcSelect || null);
       });
 
       // Search box
       document.getElementById('tc-consumos-search')?.addEventListener('input', (e) => {
         this.#consumosSearch = e.target.value || '';
+        this.#showAllPurchases = false;
         this.#filterConsumos();
       });
 
@@ -1131,45 +1116,22 @@ export class TarjetasModule extends BaseModule {
         });
       });
 
-      document.getElementById('tc-card-picker')?.addEventListener('change',e=>{
-        this.#selectCard(e.target.value || null);
-      });
       document.getElementById('tc-edit-limit')?.addEventListener('click', () => {
         this.#abrirModalTopeTC();
       });
     }
 
-    // Update slider arrows on window resize if the view is active
-    window.addEventListener('resize', () => {
-      const vistaEl = document.getElementById(this.vistaId);
-      if (vistaEl && vistaEl.classList.contains('active')) {
-        this.#updateSliderArrows();
-      }
-    });
   }
 
   _subscribeEvents() {
     super._subscribeEvents();
-    if (App.Events) {
-      App.Events.on('store:official-quote-changed',()=>{ if (document.getElementById(this.vistaId)?.classList.contains('active')) { this.#updateScorecardTotal(); this.#updateTopeKpi(); } });
-      App.Events.on('ui:tab-changed', (payload) => {
-        if (payload && payload.tabId === this.vistaId) {
-          this.#updateSliderArrows();
-        }
-      });
-    }
+    App.Events?.on('store:official-quote-changed', () => {
+      if (document.getElementById(this.vistaId)?.classList.contains('active')) {
+        this.#updateScorecardTotal();
+        this.#updateTopeKpi();
+      }
+    });
   }
-
-  abrirModalDetalleConsumoById(id) {
-    const row = (this.#allConsumos || []).find(c => (c.id_consumo_tarjeta || c.id) == id);
-    if (row) {
-      this.#abrirModalDetalle(row);
-      return true;
-    }
-    return false;
-  }
-
-  // --- SECCIÓN 7: DETAIL MODAL & HELPERS ---
 
   #abrirModalDetalle(row) {
     const badges = [operationBadge(row)];
@@ -1278,10 +1240,6 @@ export class TarjetasModule extends BaseModule {
   }
 
   #renderCardSelector() {
-    const visualEl = document.getElementById('tc-carousel-visual');
-    const prevBtn = document.getElementById('tc-carousel-prev');
-    const nextBtn = document.getElementById('tc-carousel-next');
-    if (!visualEl) return;
     if (!document.getElementById('tc-source-note')) {
       const note = document.createElement('p');
       note.id = 'tc-source-note'; note.className = 'ux-source-note';
@@ -1290,10 +1248,11 @@ export class TarjetasModule extends BaseModule {
 
     if (this.#tarjetas.length === 0) {
       const note=document.getElementById('tc-source-note');if(note){note.replaceChildren(document.createTextNode('Agregá una tarjeta en Configuración para comenzar. '));const configure=document.createElement('button');configure.type='button';configure.className='btn btn-outline btn-sm';configure.textContent='Configurar tarjetas';configure.onclick=()=>App.Modules.admin.cargar();note.append(configure);}
-      this._tcList=[];this.#tcIndex=0;this.#selectedTcId=null;const picker=document.getElementById('tc-card-picker');if(picker){picker.replaceChildren(new Option('Sin tarjetas vinculadas',''));picker.disabled=true;}
-      visualEl.innerHTML = `<div style="color:var(--texto-3);text-align:center;padding:16px;">Sin tarjetas vinculadas</div>`;
-      if (prevBtn) prevBtn.disabled = true;
-      if (nextBtn) nextBtn.disabled = true;
+      document.getElementById('tc-card-strip')?.replaceChildren();
+      document.getElementById('tc-active-card-count').textContent = '';
+      this._tcList = [];
+      this.#tcIndex = 0;
+      this.#selectedTcId = null;
       return;
     }
 
@@ -1303,22 +1262,6 @@ export class TarjetasModule extends BaseModule {
     this._tcList = [{id_tarjeta:null,nombre:'Todas las tarjetas',isConsolidado:true,totalArs:totals.ARS.amount,totalUsd:totals.USD.amount},
       ...sortedTarjetas.map(tc=>({...tc,totalArs:totals.ARS.entries.find(e=>e.id===tc.id_tarjeta)?.amount ?? 0,totalUsd:totals.USD.entries.find(e=>e.id===tc.id_tarjeta)?.amount ?? 0}))];
     this.#tcIndex=Math.max(0,this._tcList.findIndex(t=>t.id_tarjeta===this.#selectedTcId));
-    const picker = document.getElementById('tc-card-picker');
-    if (picker) {
-      picker.replaceChildren(...this._tcList.map(tc=>new Option(tc.nombre,tc.id_tarjeta ?? '')));
-      picker.value=this.#selectedTcId ?? '';
-      picker.disabled=false;
-    }
-
-    if (this._tcList.length <= 1) {
-      if (prevBtn) prevBtn.disabled = true;
-      if (nextBtn) nextBtn.disabled = true;
-    } else {
-      if (prevBtn) prevBtn.disabled = false;
-      if (nextBtn) nextBtn.disabled = false;
-    }
-
-
     // Subcard impuestos click -> toggles accordion
     const taxSubcard = document.getElementById('tc-card-sub-impuestos');
     if (taxSubcard && !taxSubcard._boundToggle) {
@@ -1340,19 +1283,12 @@ export class TarjetasModule extends BaseModule {
     this.#updateSubcards();
   }
 
-  #navigateTc(dir) {
-    const list = this._tcList || [];
-    if (!list.length) return;
-    this.#selectCard(list[(this.#tcIndex+dir+list.length)%list.length].id_tarjeta);
-  }
-
   #selectCard(id) {
+    this.#showAllPurchases = false;
     const index=this._tcList.findIndex(t=>String(t.id_tarjeta??'')===String(id??''));
     if(index<0)return;
     this.#tcIndex=index;
     this.#selectedTcId=this._tcList[index].id_tarjeta;
-    const picker=document.getElementById('tc-card-picker');
-    if(picker) picker.value=this.#selectedTcId??'';
     this.#selectedCategorias.clear();
     if(this.#cross.active)this.#cross.clear();
     this.#updateTcVisual();
@@ -1361,110 +1297,19 @@ export class TarjetasModule extends BaseModule {
   }
 
   #updateTcVisual() {
-    const visualEl = document.getElementById('tc-carousel-visual');
-    if (!visualEl) return;
-    const tc = this._tcList?.[this.#tcIndex];
-    if (!tc) return;
+    const strip = document.getElementById('tc-card-strip');
+    const escape = App.Utils.escapeHtml;
+    const currency = App.Store.globalCurrency || 'ARS';
+    document.getElementById('tc-active-card-count').textContent =
+      this.#tarjetas.length === 1 ? '1 tarjeta activa' : `${this.#tarjetas.length} tarjetas activas`;
+    strip.innerHTML = this._tcList.map((item, index) => `
+      <button type="button" class="tc-strip-card" data-tc-select="${escape(item.id_tarjeta ?? '')}" aria-pressed="${index === this.#tcIndex}">
+        <span class="tc-strip-brand">${escape(item.isConsolidado ? 'Consolidado' : [item.marca || item.red, (item.ultimos_4_digitos || item.ultimos_4) && '•••• ' + (item.ultimos_4_digitos || item.ultimos_4)].filter(Boolean).join(' ') || item.nombre)}
+          ${item.isConsolidado ? App.Icons.get('categoryView', 'icon-sm') : '<i aria-hidden="true"></i>'}</span>
+        <span>${escape(item.nombre)}</span>
+        <strong>${App.Utils.formatearMonedaNativa(currency === 'USD' ? item.totalUsd : item.totalArs, currency)}</strong>
+      </button>`).join('');
 
-    const getBrandLogoHtml = (brandName) => {
-      const name = (brandName || '').toUpperCase();
-      if (name.includes('VISA')) {
-        return `<span style="font-family:'Inter', sans-serif; font-weight:900; font-style:italic; font-size:1.15rem; letter-spacing:1.5px; color:#ffffff; line-height:1; text-shadow:0 1px 2px rgba(0,0,0,0.3);">VISA</span>`;
-      }
-      if (name.includes('AMEX') || name.includes('AMERICAN')) {
-        return `<div style="font-family:'Inter', sans-serif;font-weight:900;font-style:italic;font-size:0.75rem;letter-spacing:0.5px;color:#0070d2;background:#ffffff;padding:2px 5px;border-radius:2px;line-height:1;display:inline-block;box-shadow: 0 1px 3px rgba(0,0,0,0.2);">AMEX</div>`;
-      }
-      return `<svg viewBox="0 0 32 20" width="28" height="18" style="display:block;"><circle cx="10" cy="10" r="10" fill="#EB001B"/><circle cx="22" cy="10" r="10" fill="#F79E1B" opacity="0.85"/></svg>`;
-    };
-
-    const cardChip = `<div class="tc-card-chip"><div class="tc-card-chip-inner"></div></div>`;
-    const contactlessWave = `<svg class="tc-card-contactless" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="display:block;">
-      <path d="M5 8a9 9 0 0 1 0 8" opacity="0.3"/>
-      <path d="M8 6a12 12 0 0 1 0 12" opacity="0.5"/>
-      <path d="M11 4a15 15 0 0 1 0 16" opacity="0.7"/>
-      <path d="M14 2a18 18 0 0 1 0 20"/>
-    </svg>`;
-
-    if (tc.isConsolidado) {
-      const usdText = tc.totalUsd > 0
-        ? `<span style="display:block; font-size:0.78rem; font-weight:600; opacity:0.9; margin-top:2px;">+ USD ${tc.totalUsd.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>`
-        : '';
-      visualEl.innerHTML = `
-        <div class="tc-card-pill active" style="background: linear-gradient(135deg, #1D195D 0%, #0f0d36 100%); margin: 0 auto; user-select: none;">
-          <div class="tc-card-shimmer"></div>
-          <div class="tc-card-row tc-card-top">
-            <span class="tc-card-issuer-name">CONSOLIDADO</span>
-            <span style="font-size:0.7rem;font-weight:700;letter-spacing:0.05em;color:rgba(255,255,255,0.7);background:rgba(255,255,255,0.12);padding:2px 8px;border-radius:10px;">TODAS</span>
-          </div>
-          <div class="tc-card-row tc-card-middle">
-            ${cardChip}
-            ${contactlessWave}
-          </div>
-          <div class="tc-card-row tc-card-bottom">
-            <div class="tc-card-bottom-left">
-              <span class="tc-card-number">**** ALL</span>
-              <span class="tc-card-amount">${App.Utils.formatearMonedaNativa(tc.totalArs,"ARS")}</span>
-              ${usdText}
-            </div>
-            <div class="tc-card-bottom-right">
-              <span style="font-family:'Inter', sans-serif; font-weight:800; font-size:0.75rem; letter-spacing:1px; color:#ffffff; opacity:0.85;">GLOBAL</span>
-            </div>
-          </div>
-        </div>
-      `;
-      return;
-    }
-
-    const last4 = tc.ultimos_4_digitos || tc.ultimos_4 || '••••';
-    const cardIssuer = ((tc.banco || tc.nombre || '').split(' ')[0] || 'BANCO').toUpperCase();
-    const brandLogo = getBrandLogoHtml(tc.red || tc.marca || tc.nombre);
-    const usdText = tc.totalUsd > 0
-      ? `<span style="display:block; font-size:0.78rem; font-weight:600; opacity:0.9; margin-top:2px;">+ USD ${tc.totalUsd.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>`
-      : '';
-
-    let gradient;
-    if (tc.color && tc.color.startsWith('#')) {
-      gradient = `linear-gradient(135deg, ${tc.color} 0%, rgba(15, 23, 42, 0.85) 100%)`;
-    } else {
-      switch(tc.color) {
-        case 'red':    gradient = 'linear-gradient(135deg, #c41e3a 0%, #60020f 100%)'; break;
-        case 'orange': gradient = 'linear-gradient(135deg, #d35400 0%, #7e2a00 100%)'; break;
-        case 'purple': gradient = 'linear-gradient(135deg, #7d26cd 0%, #3a006f 100%)'; break;
-        case 'green':  gradient = 'linear-gradient(135deg, #1e7e34 0%, #0b3c15 100%)'; break;
-        case 'dark':   gradient = 'linear-gradient(135deg, #343a40 0%, #1a1d20 100%)'; break;
-        case 'black':  gradient = 'linear-gradient(135deg, #212529 0%, #000000 100%)'; break;
-        case 'silver': gradient = 'linear-gradient(135deg, #a8b2c1 0%, #5a6268 100%)'; break;
-        case 'gold':   gradient = 'linear-gradient(135deg, #daa520 0%, #8b6508 100%)'; break;
-        case 'blue':
-        default:
-          gradient = 'linear-gradient(135deg, #1D195D 0%, #0c0a2a 100%)';
-          break;
-      }
-    }
-
-    visualEl.innerHTML = `
-      <div class="tc-card-pill active" style="background:${gradient}; margin: 0 auto; user-select: none;">
-        <div class="tc-card-shimmer"></div>
-        <div class="tc-card-row tc-card-top">
-          <span class="tc-card-issuer-name">${App.Utils.escapeHtml(cardIssuer)}</span>
-          <span style="font-size:0.7rem;font-weight:700;letter-spacing:0.05em;color:rgba(255,255,255,0.7);background:rgba(255,255,255,0.12);padding:2px 8px;border-radius:10px;">${App.Utils.escapeHtml(tc.nombre)}</span>
-        </div>
-        <div class="tc-card-row tc-card-middle">
-          ${cardChip}
-          ${contactlessWave}
-        </div>
-        <div class="tc-card-row tc-card-bottom">
-          <div class="tc-card-bottom-left">
-            <span class="tc-card-number">**** ${last4}</span>
-            <span class="tc-card-amount">${App.Utils.formatearMonedaNativa(tc.totalArs,"ARS")}</span>
-            ${usdText}
-          </div>
-          <div class="tc-card-bottom-right">
-            ${brandLogo}
-          </div>
-        </div>
-      </div>
-    `;
   }
 
   #updateSubcards() {
@@ -1490,7 +1335,7 @@ export class TarjetasModule extends BaseModule {
       const native=App.Utils.formatearMonedaNativa;
       note.textContent='Detalle registrado: '+native(summary.ARS.registered,'ARS')+' · '+native(summary.USD.registered,'USD')+'. '+(totals.confirmedCount ? 'El total combina resúmenes confirmados y, si faltan, consumos cargados.' : 'Sin resumen confirmado para esta moneda y vencimiento.');
     }
-    set('tc-subcard-total-sub',activeCard?.fecha_vencimiento_actual?.slice(0,7)===App.Store.mes ? 'Vence: '+App.Utils.formatearFecha(activeCard.fecha_vencimiento_actual) : 'Total del mes · '+currency);
+    set('tc-subcard-total-sub','Total del mes · '+currency);
     const btnPagar=document.getElementById('tc-btn-pagar-resumen');
 
     if (btnPagar) {
@@ -1526,50 +1371,136 @@ export class TarjetasModule extends BaseModule {
     return {categoria:c=>c.categoria_nombre || 'General', tarjeta:c=>c.tarjeta_nombre || this.#tarjetas.find(t=>t.id_tarjeta===c.id_tarjeta)?.nombre || 'Otras', mes:monthKey};
   }
 
-  #filterConsumos() {
-    const context=[App.Store.cuenta,App.Store.mes].join(':');
-    const source=this.#cross.has('mes') && this.#projectionContext===context && this.#projectionRows ? this.#projectionRows : this.#allConsumos;
-    let filtered = this.#cross.apply(source, this.#chartDimensions()).filter(c=>(c.moneda||'ARS')===(App.Store.globalCurrency||'ARS'));
-    if (this.#selectedTcId) {
-      filtered = filtered.filter(c => c.id_tarjeta === this.#selectedTcId);
-    }
-    if (this.#selectedCuentaId) {
-      if (this.#selectedCuentaId === 'sin_imputar') {
-        filtered = filtered.filter(c => !c.imputado);
-      } else if (this.#selectedCuentaId === 'personal') {
-        filtered = filtered.filter(c => c.imputado && (!c.es_incidencia_externa || c.id_cuenta_imputada === App.Store.cuenta));
-      } else {
-        filtered = filtered.filter(c => c.id_cuenta_imputada === this.#selectedCuentaId);
+  #purchaseState() {
+    return { mode: this.#consumosFilter, last: this.#lastInstallment, card: this.#selectedTcId || '',
+      view: this.#cardListView, category: [...this.#selectedCategorias][0] || '',
+      account: this.#selectedCuentaId || '', currency: this.#cardCurrency, order: this.#cardOrder };
+  }
+
+  #purchaseResults(state, categories = state.category ? new Set([state.category]) : new Set()) {
+    const context = [App.Store.cuenta, App.Store.mes].join(':');
+    const source = this.#cross.has('mes') && this.#projectionContext === context && this.#projectionRows
+      ? this.#projectionRows : this.#allConsumos;
+    const currency = state.currency || App.Store.globalCurrency || 'ARS';
+    const pool = this.#cross.apply(source, this.#chartDimensions()).filter(row => {
+      if (currency !== 'ALL' && (row.moneda || 'ARS') !== currency) return false;
+      if (state.card && row.id_tarjeta !== state.card) return false;
+      if (categories.size && !categories.has(row.categoria_nombre || 'General')) return false;
+      if (state.account === 'sin_imputar') return !row.imputado;
+      if (state.account === 'personal') return row.imputado && (!row.es_incidencia_externa || row.id_cuenta_imputada === App.Store.cuenta);
+      return !state.account || row.id_cuenta_imputada === state.account;
+    });
+    const search = this.#consumosSearch.trim().toLowerCase();
+    const rate = Number(App.Store.officialQuote?.rate) || 0;
+    const normalizedAmount = row => Math.abs(Number(row.importe || 0)) * (row.moneda === 'USD' && rate > 0 ? rate : 1);
+    const items = pool.filter(row => {
+      if (this.#isTaxConsumo(row)) return false;
+      const info = operationInfo(row);
+      if (state.last && (info.total <= 1 || info.current !== info.total)) return false;
+      if (state.mode === 'CUOTAS' && info.total <= 1) return false;
+      if (state.mode === 'COMUN' && info.label !== 'Simple') return false;
+      return !search || [row.descripcion, row.categoria_nombre, row.tarjeta_nombre]
+        .some(value => String(value || '').toLowerCase().includes(search));
+    }).sort((a, b) => {
+      const recent = String(b.fecha?.value || b.fecha || '').localeCompare(String(a.fecha?.value || a.fecha || ''));
+      if (state.order === 'amount') {
+        if (!rate && (a.moneda || 'ARS') !== (b.moneda || 'ARS')) return (a.moneda || 'ARS').localeCompare(b.moneda || 'ARS');
+        return normalizedAmount(b) - normalizedAmount(a) || recent;
       }
-    }
+      if (state.order === 'due') {
+        const remaining = row => { const info = operationInfo(row); return info.total > 1 ? info.total - info.current : Infinity; };
+        return remaining(a) - remaining(b) || recent;
+      }
+      return recent;
+    });
+    return { items, taxes: pool.filter(row => this.#isTaxConsumo(row)) };
+  }
 
-    // Dynamic category filter
-    if (this.#selectedCategorias.size > 0) {
-      filtered = filtered.filter(c => this.#selectedCategorias.has(c.categoria_nombre || 'General'));
-    }
+  #openPurchaseFilters() {
+    const modal = this.#purchaseFiltersModal ??= new App.Modal('modal-filtros-vista-tarjetas');
+    const state = this.#purchaseState();
+    const defaults = { mode: 'ALL', card: '', view: 'list', category: '', account: '', currency: 'ALL', order: 'recent' };
+    const escape = App.Utils.escapeHtml;
+    const choices = (name, entries) => entries.map(([value, label, icon = '']) =>
+      `<label class="dash-filter-choice"><input type="radio" name="${name}" value="${escape(value)}" ${state[name] === value ? 'checked' : ''}>
+        ${icon}<span>${escape(label)}</span></label>`).join('');
+    const categories = [...new Set([
+      ...this.#allConsumos.filter(row => !this.#isTaxConsumo(row)).map(row => row.categoria_nombre || 'General'),
+      state.category
+    ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    modal.open({
+      titulo: 'Filtros de tarjetas', icono: 'sliders', cancelLabel: '', confirmLabel: 'Aplicar filtros',
+      body: `<form class="dash-filter-form">
+        <fieldset class="dash-filter-segment"><legend>Modalidad de pago</legend><div class="dash-filter-segment-options">
+          ${choices('mode', [['ALL', 'Todos'], ['CUOTAS', 'En cuotas'], ['COMUN', 'Pago único']])}</div>
+          <label class="dash-filter-choice tc-last-installment"><input type="checkbox" name="last" ${state.last ? 'checked' : ''}>
+            ${App.Icons.get('clock', 'icon-sm')} Sólo última cuota</label>
+        </fieldset>
+        <fieldset><legend>Tarjeta</legend>${choices('card', [['', 'Todas'], ...this.#tarjetas.map(card =>
+          [card.id_tarjeta, card.nombre, App.Icons.get('card', 'icon-sm')])])}</fieldset>
+        <fieldset class="dash-filter-views"><legend>Vista de resultados</legend>
+          ${choices('view', [['list', 'Lista', App.Icons.get('listView', 'icon-sm')], ['category', 'Por categoría', App.Icons.get('categoryView', 'icon-sm')]])}</fieldset>
+        <fieldset><legend>Categorías</legend>${choices('category', [['', 'Todas'], ...categories.map(name => [name, name, categoryIcon(name)])])}</fieldset>
+        <fieldset><legend>Moneda</legend>${choices('currency', [['ALL', 'ARS y USD'], ['ARS', 'Sólo ARS'], ['USD', 'Sólo USD']])}</fieldset>
+        <fieldset class="dash-filter-order"><legend>Ordenar por</legend>
+          ${choices('order', [['recent', 'Más recientes primero'], ['amount', 'Mayor monto primero'], ['due', 'Cuotas por vencer primero']])}</fieldset>
+        <label>Cuenta imputada <select class="input" id="tc-cuenta-filter-draft" name="account"></select></label>
+      </form>`,
+      onConfirm: () => {
+        const next = draft();
+        if (next.card !== (this.#selectedTcId || '')) this.#selectCard(next.card || null);
+        this.#consumosFilter = next.mode;
+        this.#lastInstallment = next.last;
+        this.#cardListView = next.view;
+        this.#cardCurrency = next.currency;
+        this.#cardOrder = next.order;
+        this.#selectedCuentaId = next.account;
+        this.#selectedCategorias = new Set(next.category ? [next.category] : []);
+        this.#showAllPurchases = false;
+        document.getElementById('tc-cuenta-filter').value = next.account;
+        this.#onCategoryFilterChanged();
+        modal.close();
+      }
+    });
+    const form = modal.getForm();
+    const account = form.elements.account;
+    account.append(...Array.from(document.getElementById('tc-cuenta-filter').options, option => option.cloneNode(true)));
+    account.value = state.account;
+    const draft = () => ({ ...defaults, ...Object.fromEntries(new FormData(form)), last: form.elements.last.checked });
+    const confirm = modal.el.querySelector('.modal-confirm');
+    const update = () => {
+      const count = this.#purchaseResults(draft()).items.length;
+      confirm.textContent = `Aplicar filtros (${count} ${count === 1 ? 'consumo' : 'consumos'})`;
+    };
+    form.addEventListener('change', update);
+    form.addEventListener('submit', event => { event.preventDefault(); confirm.click(); });
+    modal.el.querySelector('.dash-filter-reset')?.remove();
+    const reset = document.createElement('button');
+    reset.className = 'dash-filter-reset';
+    reset.type = 'button';
+    reset.textContent = 'Limpiar todo';
+    modal.el.querySelector('.modal-x').before(reset);
+    reset.addEventListener('click', () => {
+      for (const [key, value] of Object.entries(defaults)) {
+        form.querySelectorAll(`input[name="${key}"]`).forEach(input => { input.checked = input.value === value; });
+      }
+      account.value = '';
+      form.elements.last.checked = false;
+      update();
+    });
+    update();
+  }
 
-    // Separar impuestos de la liquidación de los consumos habituales
-    const regularConsumos = filtered.filter(c => !this.#isTaxConsumo(c));
-    const taxConsumos = filtered.filter(c => this.#isTaxConsumo(c));
-
-    // Filtro por pestañas (ALL, CUOTAS, COMUN)
-    let displayConsumos = regularConsumos;
-    if (this.#consumosFilter === 'CUOTAS') {
-      displayConsumos = displayConsumos.filter(c => c.tipo_consumo === 'CUOTAS' || Number(c.cuota_total) > 1);
-    } else if (this.#consumosFilter === 'COMUN') {
-      displayConsumos = displayConsumos.filter(c => c.tipo_consumo === 'COMUN' || (!c.cuota_total || Number(c.cuota_total) <= 1));
-    }
-
-    // Filtro por búsqueda de texto
-    if (this.#consumosSearch && this.#consumosSearch.trim()) {
-      const q = this.#consumosSearch.trim().toLowerCase();
-      displayConsumos = displayConsumos.filter(c => {
-        const desc = (c.descripcion || '').toLowerCase();
-        const cat = (c.categoria_nombre || '').toLowerCase();
-        const tc = (c.tarjeta_nombre || '').toLowerCase();
-        return desc.includes(q) || cat.includes(q) || tc.includes(q);
-      });
-    }
+  #filterConsumos() {
+    const state = this.#purchaseState();
+    const { items: displayConsumos, taxes: taxConsumos } = this.#purchaseResults(state, this.#selectedCategorias);
+    const trigger = document.getElementById('tc-purchase-filters');
+    const active = [state.mode !== 'ALL', state.last, state.card, state.view !== 'list', state.category,
+      state.account, state.currency !== 'ALL', state.order !== 'recent'].filter(Boolean).length;
+    const count = trigger.querySelector('.dash-filter-count');
+    count.hidden = !active;
+    count.textContent = active;
+    trigger.setAttribute('aria-label', active ? `Filtros, ${active} activos` : 'Filtros');
 
     // Actualizar resumen y títulos
     const badgeTitleEl = document.getElementById('tc-consumos-title');
@@ -1590,9 +1521,11 @@ export class TarjetasModule extends BaseModule {
       badgeEl.className = 'dh-drilldown-badge ' + (this.#consumosFilter === 'CUOTAS' ? 'badge-recur' : 'badge-all');
     }
 
-    const totalDisplay = displayConsumos.reduce((acc, c) => acc + Number(c.importe || 0), 0);
+    const totals = new Map();
+    for (const row of displayConsumos) totals.set(row.moneda || 'ARS', (totals.get(row.moneda || 'ARS') || 0) + Number(row.importe || 0));
+    const formattedTotals = [...totals].map(([currency, total]) => App.Utils.formatearMonedaNativa(total, currency));
     if (summaryEl) {
-      summaryEl.textContent = `${displayConsumos.length} ${displayConsumos.length === 1 ? 'consumo' : 'consumos'} • Total: ${App.Utils.formatearMonedaNativa(totalDisplay,App.Store.globalCurrency||'ARS')}`;
+      summaryEl.textContent = `${displayConsumos.length} ${displayConsumos.length === 1 ? 'consumo' : 'consumos'} • Total: ${formattedTotals.join(' · ') || App.Utils.formatearMonedaNativa(0, App.Store.globalCurrency || 'ARS')}`;
     }
 
     this.#renderConsumosList(displayConsumos);
@@ -1600,18 +1533,6 @@ export class TarjetasModule extends BaseModule {
     this.#renderGraficos();
     this.#renderMoneyFlowChart();
     this.#updateScorecardTotal();
-
-    // Actualizar metadata de tarjeta seleccionada en el panel derecho
-    const infoCard = this.#selectedTcId ? this.#tarjetas.find(t => t.id_tarjeta === this.#selectedTcId) : null;
-    const infoCierre = document.getElementById('tc-info-cierre');
-    const infoVto = document.getElementById('tc-info-vto');
-    const infoTotal = document.getElementById('tc-info-total-oficial');
-    if (infoCierre) infoCierre.textContent = infoCard?.fecha_cierre_actual ? App.Utils.formatearFecha(infoCard.fecha_cierre_actual) : '—';
-    if (infoVto) infoVto.textContent = infoCard?.fecha_vencimiento_actual ? App.Utils.formatearFecha(infoCard.fecha_vencimiento_actual) : '—';
-    if (infoTotal) {
-      const oficialArs = infoCard ? Number(infoCard.total_resumen_ars || 0) : 0;
-      infoTotal.textContent = oficialArs > 0 ? App.Utils.formatearMoneda(oficialArs) : App.Utils.formatearMonedaNativa(totalDisplay,App.Store.globalCurrency||'ARS');
-    }
 
     this.#updateSubcards();
   }
@@ -1737,23 +1658,6 @@ export class TarjetasModule extends BaseModule {
       return;
     }
 
-    const getCatIconSvg = (catName) => {
-      const cat = (catName || '').toLowerCase();
-      if (cat.includes('super') || cat.includes('alimento') || cat.includes('comida')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>`;
-      }
-      if (cat.includes('serv') || cat.includes('luz') || cat.includes('gas') || cat.includes('internet') || cat.includes('digital')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
-      }
-      if (cat.includes('auto') || cat.includes('combust') || cat.includes('nafta') || cat.includes('viaje')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`;
-      }
-      if (cat.includes('salud') || cat.includes('farmacia')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>`;
-      }
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>`;
-    };
-
     const renderRow = r => {
       const catName = r.categoria_nombre || 'General';
       const desc = operationInfo(r).description || catName;
@@ -1761,7 +1665,7 @@ export class TarjetasModule extends BaseModule {
       const id = r.id_consumo_tc || r.id_consumo_tarjeta;
       const tcName = r.tarjeta_nombre || 'TC';
 
-      let badgesHtml = operationBadge(r);
+      let badgesHtml = operationInfo(r).label === 'Simple' ? '<span class="badge operation-badge">Pago único</span>' : operationBadge(r);
       if (r.imputado && r.cuenta_imputada_nombre && r.cuenta_imputada_nombre !== 'Propios') {
         badgesHtml += `<span class="badge badge-tc" style="font-size:0.68rem; margin-left:4px;">${App.Utils.escapeHtml(r.cuenta_imputada_nombre)}</span>`;
       }
@@ -1769,27 +1673,21 @@ export class TarjetasModule extends BaseModule {
       const importeFmt = App.Utils.formatearMonedaNativa(r.importe, r.moneda || 'ARS');
 
       return `
-        <div class="dh-drill-row" data-id="${id}">
+        <div class="dh-drill-row no-cat tc-purchase-row" data-id="${App.Utils.escapeHtml(id)}">
           <div class="dh-col-main">
-            <div class="dh-item-icon icon-subtle">
-              ${getCatIconSvg(catName)}
+            <div class="dh-item-icon icon-red" title="${App.Utils.escapeHtml(catName)}">
+              ${categoryIcon(catName)}
             </div>
             <div class="dh-col-desc-wrap">
               <div style="display:flex; align-items:center; flex-wrap:wrap; gap:4px;">
                 <span class="dh-row-desc">${App.Utils.escapeHtml(desc)}</span>
                 ${badgesHtml}
               </div>
-              <span class="dh-row-date">${fechaStr} • <strong style="color:var(--texto-2);">${App.Utils.escapeHtml(tcName)}</strong></span>
+              <span class="dh-row-date">${fechaStr} · ${App.Utils.escapeHtml(tcName)} · ${App.Utils.escapeHtml(catName)}</span>
             </div>
           </div>
-          <div class="dh-col-cat">
-            <span class="dh-cat-pill">${App.Utils.escapeHtml(catName)}</span>
-          </div>
-          <div class="dh-col-medio">
-            ${paymentStatus(r)}
-          </div>
           <div class="dh-col-amount negativo">
-            ${importeFmt}
+            ${Number(r.importe) > 0 ? '− ' : ''}${importeFmt}
           </div>
         </div>
       `;
@@ -1800,12 +1698,24 @@ export class TarjetasModule extends BaseModule {
       if (!groups.has(name)) groups.set(name, []);
       groups.get(name).push(row);
     }
-    listEl.innerHTML = [...groups].map(([name, rows]) => {
+    const grouped = [...groups].map(([name, rows]) => {
       const totals = new Map();
       for (const row of rows) totals.set(row.moneda || 'ARS', (totals.get(row.moneda || 'ARS') || 0) + Number(row.importe || 0));
       const total = [...totals].map(([currency, value]) => App.Utils.formatearMonedaNativa(value, currency)).join(' · ');
       return `<section class="tc-category-group"><h4 class="tc-category-heading"><span>${App.Utils.escapeHtml(name)} · ${rows.length}</span><span>${App.Utils.escapeHtml(total)}</span></h4><div class="dh-rows-list">${rows.map(renderRow).join('')}</div></section>`;
     }).join('');
+
+    const expanded = this.#showAllPurchases;
+    const list = expanded ? items : items.slice(0, 4);
+    listEl.innerHTML = this.#cardListView === 'category' ? grouped :
+      `<div class="tc-purchase-list">${list.map(renderRow).join('')}</div>${items.length > 4
+        ? `<button id="tc-show-purchases" type="button" aria-expanded="${expanded}" class="btn btn-outline btn-sm tc-show-purchases">
+          ${expanded ? 'Mostrar menos' : 'Mostrar más'} ${App.Icons.get(expanded ? 'chevronUp' : 'chevronDown', 'icon-sm')}</button>` : ''}`;
+    listEl.querySelector('#tc-show-purchases')?.addEventListener('click', () => {
+      this.#showAllPurchases = !expanded;
+      this.#renderConsumosList(items);
+      listEl.querySelector('#tc-show-purchases')?.focus();
+    });
 
     // Row click listeners for detail modal
     listEl.querySelectorAll('.dh-drill-row').forEach(rowEl => {
@@ -2404,22 +2314,6 @@ export class TarjetasModule extends BaseModule {
         this.#selectedCuentaId = e.target.value;
         this.#filterConsumos();
       });
-    }
-  }
-
-  #updateSliderArrows() {
-    const list = document.getElementById('tc-card-selector');
-    const prevBtn = document.getElementById('tc-slide-prev');
-    const nextBtn = document.getElementById('tc-slide-next');
-    if (!list || !prevBtn || !nextBtn) return;
-
-    const hasOverflow = list.scrollWidth > list.clientWidth;
-    if (hasOverflow) {
-      prevBtn.classList.remove('hidden');
-      nextBtn.classList.remove('hidden');
-    } else {
-      prevBtn.classList.add('hidden');
-      nextBtn.classList.add('hidden');
     }
   }
 

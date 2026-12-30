@@ -1625,8 +1625,8 @@ class AppInit {
             titulo: 'Acerca de Fluxo',
             body: `
               <div style="text-align:center;padding:20px 10px;">
-                <img src="/Fluxo-logo-azul.png" alt="Fluxo Logo" style="width:170px;margin:0 auto 16px;object-fit:contain;" class="modal-logo logo-light">
-                <img src="/Fluxo-logo-blanco.png" alt="Fluxo Logo" style="width:170px;margin:0 auto 16px;object-fit:contain;" class="modal-logo logo-dark">
+                <img src="/fluxo-logotipo.png" alt="Fluxo Logo" style="width:170px;margin:0 auto 16px;object-fit:contain;" class="modal-logo logo-light">
+                <img src="/fluxo-logotipo.png" alt="Fluxo Logo" style="width:170px;margin:0 auto 16px;object-fit:contain;" class="modal-logo logo-dark fluxo-brand-dark">
                 <p style="font-weight:600;margin-bottom:8px;">Fluxo — Gestión Inteligente de Finanzas</p>
                 <p style="font-size:0.85rem;color:var(--texto-2);margin-bottom:20px;">Versión ${App.VERSION}</p>
                 <div style="border-top:1px solid var(--borde);padding-top:16px;font-size:0.82rem;color:var(--texto-2);">

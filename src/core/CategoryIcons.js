@@ -9,6 +9,10 @@ const categoryIcons = [
   [/salud|farmacia/, '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'],
   [/vivienda|alquiler|hogar/, '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>'],
   [/educa|colegio|escuela|universidad|curso/, '<path d="m2 10 10-5 10 5-10 5-10-5Z"/><path d="M6 12v5c3 3 9 3 12 0v-5m4-2v6"/>'],
+  [/tecnolog|electr[oó]nic|inform[aá]tica/, '<rect x="3" y="4" width="13" height="11" rx="2"/><path d="M7 19h5m-2-4v4"/><rect x="16" y="10" width="5" height="10" rx="1"/>'],
+  [/ropa|calzado|indumentaria/, '<path d="M10 6a2 2 0 1 1 3 1.7c-.6.4-1 1-1 1.8L3 16a1 1 0 0 0 .6 1.8h16.8a1 1 0 0 0 .6-1.8L12 9.5"/>'],
+  [/compras|tienda/, '<rect x="5" y="7" width="14" height="14" rx="2"/><path d="M9 9V6a3 3 0 1 1 6 0v3"/>'],
+  [/entretenimiento|cine|espect[aá]culo/, '<path d="M3 11h18v9H3zM3 11 2 7l17-4 1 4-17 4Zm4-5 3 3m3-5 3 3"/>'],
   [/tarjeta|pago.*\btc\b/, '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h3"/>'],
 ];
 

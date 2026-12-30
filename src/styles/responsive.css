@@ -334,7 +334,6 @@ body { font-family: var(--font-ui); }
 }
 @media (max-width:767px) {
   .tc-month-heading {margin:4px 0 12px;align-items:stretch;gap:8px;}
-  .tc-month-heading > div {display:none;}
   .tc-month-heading label {width:100%;}
   #vista-tarjetas #tc-scorecards-grid {gap:10px;margin-bottom:14px!important;}
   #vista-tarjetas #tc-card-kpi-ars,#vista-tarjetas #tc-card-kpi-usd {padding:12px;min-height:0;}
@@ -628,7 +627,7 @@ body { font-family: var(--font-ui); }
 }
 
 /* Movement filters slide over the Resumen from the right. */
-#modal-filtros-vista-dashboard {
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) {
   align-items: stretch;
   justify-content: flex-end;
   padding: 0 !important;
@@ -637,13 +636,13 @@ body { font-family: var(--font-ui); }
   visibility: hidden;
   transition: opacity .2s ease, visibility .2s;
 }
-#modal-filtros-vista-dashboard.modal-open { visibility: visible; }
-#modal-filtros-vista-dashboard .modal-dialog {
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas).modal-open { visibility: visible; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-dialog {
   width: min(420px, 100vw) !important;
   max-width: 100% !important;
   max-height: 100dvh;
 }
-#modal-filtros-vista-dashboard .modal-content {
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-content {
   height: 100dvh;
   max-height: none;
   border-radius: 0;
@@ -652,14 +651,14 @@ body { font-family: var(--font-ui); }
   transform: translateX(100%);
   transition: transform .24s ease;
 }
-#modal-filtros-vista-dashboard.modal-open .modal-content { transform: translateX(0); }
-#modal-filtros-vista-dashboard :is(.modal-header, .modal-footer) { flex: none; padding: 14px 20px; }
-#modal-filtros-vista-dashboard .modal-header { gap: 10px; }
-#modal-filtros-vista-dashboard .modal-title { display: flex; align-items: center; gap: 6px; }
-#modal-filtros-vista-dashboard .modal-header .modal-x { border-radius: 50%; background: var(--fondo); }
-#modal-filtros-vista-dashboard .modal-body { flex: 1; min-height: 0; padding: 16px 20px; }
-#modal-filtros-vista-dashboard .modal-footer { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
-#modal-filtros-vista-dashboard .modal-confirm { width: 100%; min-height: 42px; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas).modal-open .modal-content { transform: translateX(0); }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) :is(.modal-header, .modal-footer) { flex: none; padding: 14px 20px; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-header { gap: 10px; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-title { display: flex; align-items: center; gap: 6px; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-header .modal-x { border-radius: 50%; background: var(--fondo); }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-body { flex: 1; min-height: 0; padding: 16px 20px; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-footer { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-confirm { width: 100%; min-height: 42px; }
 .dash-filter-reset { margin-inline-start: auto; padding: 8px 2px; border: 0; color: var(--primary); background: transparent; cursor: pointer; font-size: 12px; }
 .dash-filter-count {
   display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding-inline: 4px;
@@ -709,7 +708,7 @@ body { font-family: var(--font-ui); }
   accent-color: var(--primary);
 }
 @media (prefers-reduced-motion: reduce) {
-  #modal-filtros-vista-dashboard, #modal-filtros-vista-dashboard .modal-content { transition: none; }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas), :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-content { transition: none; }
 }
 
 #vista-dashboard .dash-flow-controls, #vista-dashboard .dash-flow-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -794,4 +793,97 @@ body { font-family: var(--font-ui); }
   #vista-dashboard .dash-recent-movements .dh-col-medio:empty { display: none; }
   #vista-dashboard .dash-recent-movements .dh-col-medio .btn-toggle-pago { min-height: 26px; }
   #vista-dashboard .dash-ledger-toggle { min-height: 32px; }
+}
+
+#vista-tarjetas.ux-view { gap: 14px; }
+.app-header .tc-top-actions { display: none; }
+.main-wrapper:has(#vista-tarjetas.active) .tc-top-actions { display: flex; align-items: center; gap: 8px; }
+.main-wrapper:has(#vista-tarjetas.active) #topbar-btn-nuevo { display: none !important; }
+.app-header .tc-top-actions button { gap: 6px; white-space: nowrap; }
+@media (max-width: 767px) {
+  .app-header .tc-top-actions { gap: 4px; }
+  .app-header .tc-top-actions button { padding: 0; min-width: 40px; min-height: 40px; justify-content: center; }
+  .app-header .tc-top-actions button > span:last-child { display: none; }
+}
+#vista-tarjetas .tc-month-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  gap: 8px;
+  margin: 0;
+}
+#vista-tarjetas .chart-filter-status[data-active="false"] { display: none; }
+@media (min-width: 1201px) {
+  .main-wrapper:has(#vista-tarjetas.active) .app-header { column-gap: 12px; }
+  .main-wrapper:has(#vista-tarjetas.active) .app-header-left { flex: 0 0 auto; }
+  .main-wrapper:has(#vista-tarjetas.active) .app-header-center { justify-content: flex-start; }
+  .main-wrapper:has(#vista-tarjetas.active) #account-select-ui { display: none !important; }
+  #vista-tarjetas .finset-kpi-card { min-height: 114px; padding: 14px; }
+  #vista-tarjetas #tc-widget-consumos { max-height: 453px; }
+  #vista-tarjetas .finset-kpi-header { margin-bottom: 8px; }
+  #vista-tarjetas #tc-widget-moneyflow .tc-flow-canvas { height: 128px; }
+  #vista-tarjetas #tc-widget-categories .fintech-donut-wrapper { height: 148px !important; }
+}
+.tc-card-strip-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 12px; }
+#tc-active-card-count { color: var(--primary); font-weight: 600; }
+.tc-card-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 10px; }
+.tc-strip-card {
+  display: grid; gap: 6px; min-width: 0; padding: 12px;
+  border: 1px solid var(--borde); border-radius: 13px;
+  text-align: left; background: var(--superficie); color: var(--texto);
+  cursor: pointer; overflow-wrap: anywhere;
+}
+.tc-strip-card[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: white; }
+.tc-strip-card:hover:not([aria-pressed=true]) { border-color: var(--primary); }
+.tc-strip-brand { display: flex; justify-content: space-between; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.tc-strip-brand i { flex: 0 0 8px; height: 8px; border-radius: 50%; background: #4338ca; }
+.tc-strip-card:nth-child(3n) i { background: #1d195d; }
+.tc-strip-card:nth-child(4n) i { background: #047857; }
+.tc-strip-card > span:nth-child(2) { font-size: 12px; }
+.tc-strip-card strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+#vista-tarjetas #tc-scorecards-grid { margin: 0 !important; }
+#vista-tarjetas #tc-consumos-badge { color: var(--texto); border: 0; background: transparent; padding: 0; }
+#vista-tarjetas #tc-consumos-badge .dh-badge-dot { display: none; }
+#vista-tarjetas .tc-filter-controls .dh-search-box { flex: 1 1 140px; min-width: 0; border-radius: var(--r-full); }
+#vista-tarjetas #tc-consumos-search { width: 100% !important; }
+#vista-tarjetas #tc-purchase-filters, #vista-tarjetas .tc-show-purchases { border-radius: var(--r-full); }
+#vista-tarjetas .tc-show-purchases { width: 100%; margin-top: 8px; background: var(--fondo); }
+#vista-tarjetas .tc-purchase-row.no-cat {
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  grid-template-areas: "main amount" !important;
+  padding: 9px 0; gap: 8px;
+  border: 0; border-bottom: 1px solid var(--borde); border-radius: 0;
+  background: transparent; transform: none; box-shadow: none;
+}
+#vista-tarjetas .tc-purchase-row:hover { background: var(--superficie-hover); }
+#vista-tarjetas .tc-purchase-row .dh-col-main { grid-area: main; min-width: 0; }
+#vista-tarjetas .tc-purchase-row .dh-col-amount { grid-area: amount; }
+#vista-tarjetas .tc-purchase-row .dh-item-icon { color: var(--rojo-text); background: color-mix(in srgb, var(--rojo-text) 8%, var(--superficie)); }
+#vista-tarjetas .finset-kpi-value { text-align: left; }
+#vista-tarjetas #tc-period-switch { display: none; }
+.tc-flow-canvas { position: relative; width: 100%; height: 200px; margin: 4px 0; }
+#vista-tarjetas #tc-widget-moneyflow .finset-chart-summary { justify-content: flex-end; }
+#vista-tarjetas #tc-widget-moneyflow .finset-card-header { margin-bottom: 8px; }
+#modal-filtros-vista-tarjetas .tc-last-installment { margin-top: 6px; }
+#modal-filtros-vista-tarjetas .dash-filter-form > label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+
+[data-theme="dark"] .fluxo-brand-dark {
+  background: #f7f8fc;
+  border-radius: 8px;
+  padding: 4px 7px;
+}
+[data-theme="dark"] .sidebar-logo-collapsed.fluxo-brand-dark {
+  padding: 4px;
+}
+
+html:not([data-theme="dark"]) #app-sidebar .logo-dark,
+html[data-theme="dark"] #app-sidebar .logo-light {
+  display: none !important;
+}
+
+@media (min-width: 1101px) {
+  #app-sidebar:not(.collapsed) .sidebar-logo-collapsed,
+  #app-sidebar.collapsed .sidebar-logo-full {
+    display: none !important;
+  }
 }

@@ -228,13 +228,13 @@ try {
   }
   await openNavigation(width);
   await click('#tab-btn-tarjetas');
-  await page.waitForSelector('#tc-carousel-visual');
-  if (!(await page.$eval('#tc-carousel-visual',el=>el.textContent)).includes('Visa QA')) await click('#tc-carousel-next');
+  await page.waitForSelector('#tc-card-strip [data-tc-select]');
+  await click('#tc-card-strip [data-tc-select="QA-CARD"]');
   assert.equal(await page.$('#tc-card-select'),null);
-  assert.ok((await page.$eval('#tc-carousel-visual',el=>el.textContent)).includes('Visa QA'));
-  assert.equal(await page.$eval('#tc-card-picker',el=>el.value),'QA-CARD');
-  await page.select('#tc-card-picker','');
-  assert.ok((await page.$eval('#tc-carousel-visual',el=>el.textContent)).includes('CONSOLIDADO'));
+  assert.ok((await page.$eval('#tc-card-strip [aria-pressed=true]',el=>el.textContent)).includes('Visa QA'));
+  assert.equal(await page.$eval('#tc-card-strip [aria-pressed=true]',el=>el.dataset.tcSelect),'QA-CARD');
+  await click('#tc-card-strip [data-tc-select=""]');
+  assert.ok((await page.$eval('#tc-card-strip [aria-pressed=true]',el=>el.textContent)).includes('Consolidado'));
   assert.equal(await page.$eval('#tc-btn-pagar-resumen',el=>el.disabled),true,'empty statement cannot register payment');
   assert.equal(await page.$eval('#tc-tope-kpi-val',el=>el.textContent),'—');
   assert.equal(await page.$eval('#tc-card-kpi-tope',el=>el.classList.contains('tc-optional-goal')),true);
@@ -261,20 +261,20 @@ try {
  await click('#tab-btn-tarjetas');
  await click('#vista-tarjetas .ux-filter-trigger');
  await page.waitForSelector('#modal-filtros-vista-tarjetas.modal-open');
- assert.equal(await page.$eval('#vista-tarjetas .ux-filter-trigger svg',el=>!!el.querySelector('polygon')),true);
+ assert.equal(await page.$eval('#vista-tarjetas .ux-filter-trigger svg',el=>!!el.querySelector('path')),true);
  assert.equal(await page.$eval('#vista-tarjetas .ux-filter-trigger',el=>el.getBoundingClientRect().height),34);
  await page.select('#tc-cuenta-filter-draft','personal');
- await click('#modal-filtros-vista-tarjetas .modal-cancel');
+ await click('#modal-filtros-vista-tarjetas .modal-x');
  assert.equal(await page.$eval('#tc-cuenta-filter',el=>el.value),'');
  await click('#vista-tarjetas .ux-filter-trigger');
  await page.select('#tc-cuenta-filter-draft','personal');
  await click('#modal-filtros-vista-tarjetas .modal-confirm');
  assert.equal(await page.$eval('#tc-cuenta-filter',el=>el.value),'personal');
- assert.equal(await page.$eval('#vista-tarjetas .ux-filter-count',el=>el.textContent),'1');
+ assert.equal(await page.$eval('#vista-tarjetas .dash-filter-count',el=>el.textContent),'1');
  await click('#vista-tarjetas .ux-filter-trigger');
  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-filtros-vista-tarjetas')).opacity==='1');
  await page.screenshot({path:'.audit.local/ux-filtros-modal-1440.png'});
- await click('#modal-filtros-vista-tarjetas .ux-filter-modal-fields > button');
+ await click('#modal-filtros-vista-tarjetas .dash-filter-reset');
  await click('#modal-filtros-vista-tarjetas .modal-confirm');
  assert.equal(await page.$eval('#tc-cuenta-filter',el=>el.value),'');
  await page.select('#selector-cuenta','EMPTY');
@@ -572,6 +572,14 @@ try {
  await click('#tab-btn-tarjetas');
  await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);},{...tcData,consumos:tcData.consumos.map((r,i)=>({...r,descripcion:i===0?'Compra (3/3)':r.descripcion,cuota_actual:i===0?3:null,cuota_total:i===0?3:null}))});
  assert.equal(await page.$$eval('#tc-consumos-list button[data-toggle-pago-tc]',els=>els.length),0);
+ assert.equal(await page.$eval('#tc-consumos-list [data-id="VIVIENDA-OCT"] .dh-item-icon',el=>el.title),'Vivienda');
+ assert.equal(await page.$eval('#tc-consumos-list [data-id="COMIDA-OCT"] .operation-badge',el=>el.textContent),'Pago único');
+ await click('#tc-purchase-filters');
+ const cardFilter = '#modal-filtros-vista-tarjetas';
+ assert.equal(await page.$eval(cardFilter+' label:has(input[name="category"][value="Vivienda"]) svg',el=>el.innerHTML),
+   await page.$eval('#tc-consumos-list [data-id="VIVIENDA-OCT"] .dh-item-icon svg',el=>el.innerHTML));
+ await click(cardFilter+' label:has(input[name="view"][value="category"])');
+ await click(cardFilter+' .modal-confirm');
  assert.equal(await page.$$eval('#tc-consumos-list .tc-category-group',els=>els.length),2);
  assert.equal(await page.$eval('#tc-consumos-list [data-id="VIVIENDA-OCT"] .dh-row-desc',el=>el.textContent),'Compra');
  assert.equal(await page.$eval('#tc-consumos-list [data-id="VIVIENDA-OCT"] .operation-badge',el=>el.textContent),'Última cuota');
@@ -595,7 +603,8 @@ try {
   await click('#'+nav);await page.evaluate(async({name,data})=>{const mod=await App.Modules[name].load();mod._render(data);},{name,data});
   await page.waitForFunction(mainId=>{
    const main=document.getElementById(mainId),charts=main.parentElement.querySelector(mainId==='dash-widget-movimientos'?'#dash-widget-categories':'.ux-analytics-charts');
-   return Math.abs(main.getBoundingClientRect().height-charts.getBoundingClientRect().height)<2;
+   const expectedHeight = mainId === 'tc-widget-consumos' ? Math.min(453, charts.getBoundingClientRect().height) : charts.getBoundingClientRect().height;
+   return Math.abs(main.getBoundingClientRect().height-expectedHeight)<2;
   },{},mainId);
   const style=await page.$eval('#'+mainId,el=>{
    const a=el.getBoundingClientRect(),b=el.parentElement.querySelector(el.id==='dash-widget-movimientos'?'#dash-widget-categories':'.ux-analytics-charts').getBoundingClientRect();
@@ -926,5 +935,5 @@ try {
  assert.equal(darkLogos.length,1);assert.ok(darkLogos[0].includes('logo-dark'));
  await click('#sidebar-close');
  assert.deepEqual(errors,[]);
- console.log('PASS: login, salary-only simulator, independent optional savings and expense goals, seven modules, five responsive views, shared analytics layout and typography, aligned totals and bounded ledger scrolling; account module gating, card carousel, crossed chart filters, grouped Resumen, badges, row details and payment toggles, five mobile forms, currency percentages, theme and CSP (mocked API).');
+ console.log('PASS: login, salary-only simulator, independent optional savings and expense goals, seven modules, five responsive views, shared analytics layout and typography, aligned totals and bounded ledger scrolling; account module gating, card selection, crossed chart filters, grouped Resumen, badges, row details and payment toggles, five mobile forms, currency percentages, theme and CSP (mocked API).');
 }catch(error){console.log({confirmationRequests});if(browser){const pages=await browser.pages();console.log(await pages.at(-1).evaluate(()=>({toasts:[...document.querySelectorAll('.toast')].map(e=>e.textContent),inputs:[...document.querySelectorAll('#modal-confirm-planned-expense input, #modal-confirm-planned-expense select')].map(e=>({name:e.name,value:e.value,valid:e.checkValidity(),validation:e.validationMessage}))})));console.log(await pages.at(-1).evaluate(()=>[...document.querySelectorAll('.vista-container.active *')].filter(el=>el.scrollWidth>el.clientWidth+3&&el.getBoundingClientRect().width>0).map(el=>({tag:el.tagName,id:el.id,classes:el.className,width:el.clientWidth,scroll:el.scrollWidth})).slice(0,20)));await pages.at(-1).screenshot({path:'.audit.local/ux-failure.png'});}throw error;}finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
