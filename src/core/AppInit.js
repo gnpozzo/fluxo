@@ -410,7 +410,7 @@ class AppInit {
     if(secondary)more?.setAttribute('aria-current','page');else more?.removeAttribute('aria-current');
     const changed=this.#tabActivo!==vistaId;
     this.#tabActivo = vistaId;
-    if(changed){const content=document.querySelector('.main-content');if(content)content.scrollTop=0;}
+    if(changed){App.Toast?.dismissSuccess?.();const content=document.querySelector('.main-content');if(content)content.scrollTop=0;}
     const titles={'vista-planificacion':'Simulador','vista-dashboard':'Resumen','vista-movimientos':'Movimientos','vista-tarjetas':'Tarjetas','vista-cc':'Gastos compartidos','vista-ahorro':'Ahorro','vista-inversiones':'Inversiones'};
     const title=document.getElementById('page-title');
     if(title) title.textContent=titles[vistaId] || 'Configuración';

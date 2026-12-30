@@ -367,3 +367,6 @@ body { font-family: var(--font-ui); }
   #toast-container,.toast-container {bottom:calc(78px + env(safe-area-inset-bottom));right:12px;width:calc(100vw - 24px);}
   #app-sidebar .nav-item {width:calc(100% - 16px)!important;}
 }
+@media (max-width:767px) {
+  #toast-container .toast.toast-leaving {pointer-events:none;}
+}
