@@ -2843,12 +2843,14 @@ button.btn-secundario:hover {
   #app-sidebar.collapsed .nav-item {
     justify-content: center !important;
     padding: 12px 0 !important;
-    margin: 4px 10px !important;
+    width: 44px;
+    min-height: 44px;
+    margin: 4px auto !important;
     border-radius: 12px !important;
     gap: 0 !important;
   }
-  .sidebar.collapsed .nav-item:hover,
-  #app-sidebar.collapsed .nav-item:hover {
+  .sidebar.collapsed .nav-item:is(:hover, .active),
+  #app-sidebar.collapsed .nav-item:is(:hover, .active) {
     transform: none !important;
   }
   .sidebar.collapsed .nav-item svg,
