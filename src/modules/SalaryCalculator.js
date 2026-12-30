@@ -96,6 +96,7 @@ export function mountSalaryCalculator(root) {
   const panel = document.createElement('details');
   panel.id = 'salary-calculator';
   panel.className = 'finset-card salary-calculator';
+  panel.open = true;
   panel.innerHTML =
     '<summary><strong>Calculadora de sueldo</strong><span>Compará el neto antes y después de cada aumento.</span></summary>' +
     '<div class="salary-content"><p class="planning-note">Simulación en pesos. No modifica ingresos ni movimientos. Solo el recibo base se guarda, y únicamente si elegís guardarlo en tu perfil.</p>' +

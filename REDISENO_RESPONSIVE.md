@@ -24,3 +24,8 @@ Referencia: proyecto Stitch «Fintech UX/UI Benchmark». No se sustituye la apli
 - Selector explícito de tarjeta o todas, totales en moneda nativa, desglose y fuente del importe: resumen confirmado según vencimiento (no cierre); en ausencia de resumen, consumos cargados de esa tarjeta. No se suma dos veces ni se mezclan monedas.
 - Límite real mensual desde ingresos de cuenta/mes, categoría Sueldo si se configura, total o titular según imputación. ARS puede incluir USD convertido solo con cotización oficial; USD usa importes nativos, sin inventar tipo de cambio. Margen y exceso explícitos. Las categorías y filtros actúan sobre consumos, no cambian el total del banco.
 - No se alteran movimientos, preferencias ni esquema de datos por publicar la vista previa. Las acciones ya existentes mantienen confirmaciones.
+
+## Etapa 3 — Corrección de arquitectura contextual
+- Resumen sin controles de simulación ni panel independiente de presupuestos: disponible y ahorro previsto; el botón de información abre el cálculo real del período. Objetivos dentro de Gastos (total y categorías); porcentaje del ingreso o monto fijo, con opción de repetir meses. No son restricciones ni gastos nuevos.
+- Ahorro del mes muestra un único objetivo, lo apartado y el avance usando el mismo cálculo de aportes que Resumen. Los saldos de alcancías son otro concepto, debajo.
+- Se retira de la interfaz el simulador financiero (incluidas comparaciones y transferencias hipotéticas). Se conserva únicamente Aumentos salariales, abierto directamente. No se eliminan escenarios ni registros guardados.

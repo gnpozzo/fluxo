@@ -215,6 +215,7 @@ try {
   assert.ok((await page.$eval('#tc-carousel-visual',el=>el.textContent)).includes('CONSOLIDADO'));
   assert.equal(await page.$eval('#tc-btn-pagar-resumen',el=>el.disabled),true,'empty statement cannot register payment');
   assert.equal(await page.$eval('#tc-tope-kpi-val',el=>el.textContent),'—');
+  assert.equal(await page.$eval('#tc-card-kpi-tope',el=>el.classList.contains('tc-optional-goal')),true);
   assert.equal(await page.$eval('#tc-btn-vaciar-inline',el=>!!el.closest('details')),true);
   assert.equal(await page.$eval('#tc-btn-vaciar-inline',el=>el.textContent),'Vaciar consumos');
   if(width<=767) await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
@@ -295,11 +296,19 @@ try {
  await page.evaluate(()=>App.API.invalidateAll());
  await click('#tab-btn-tarjetas');
  await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();await mod.cargar();mod._render(data);},fixtures.getConsumosTC);
+ await click('#tc-edit-limit');await page.waitForSelector('#modal-tc-tope.modal-open');
+ await click('#modal-tc-tope .modal-confirm');await page.waitForFunction(()=>!document.querySelector('#modal-tc-tope.modal-open'));
  await page.waitForFunction(()=>document.getElementById('tc-tope-kpi-val').textContent==='10%');
  assert.equal(await page.$eval('#tc-limit-amount',el=>el.textContent),'US$ 25,00');
  assert.equal(await page.$eval('#tc-limit-remaining',el=>el.textContent),'US$ 15,00');
  assert.equal(await page.$eval('#tc-kpi-val-ars',el=>el.textContent),'$ 20,00');
  assert.equal(await page.$eval('#tc-kpi-val-usd',el=>el.textContent),'US$ 10,00');
+ await click('#tc-edit-limit');await page.waitForSelector('#modal-tc-tope.modal-open');
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-tc-tope')).opacity==='1');
+ await page.$eval('#form-tc-tope input[name=enabled]',el=>{el.checked=false;el.dispatchEvent(new Event('change',{bubbles:true}));});
+ await click('#modal-tc-tope .modal-confirm');
+ await page.waitForFunction(()=>document.querySelector('#tc-card-kpi-tope').classList.contains('tc-optional-goal'));
+
  await click('#tc-btn-pagar-resumen');
  await page.waitForSelector('#modal-tc-pagar-resumen.modal-open');
  const paymentText=await page.$eval('#modal-tc-pagar-resumen .modal-body',el=>el.textContent);
@@ -503,15 +512,15 @@ try {
  await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+2);
  await page.screenshot({path:'.audit.local/ux-standard-mobile.png'});
 
- // Plan through its real modal: repeat budgets across years, keep scenarios separate.
+ // Salary calculator is the only visible simulator; saved financial scenarios remain untouched.
  await page.setViewport({width:1440,height:960});await openNavigation(1440);
  await click('#tab-btn-planificacion');await page.waitForNetworkIdle();
- await page.waitForSelector('.planning-metrics');
+ await page.waitForSelector('#salary-calculator[open]');
+ assert.equal(await page.$('.planning-panel'),null,'financial scenario simulator hidden');
 
  // Salary calculator is independent of the cash-flow scenario and sends no API mutations.
  const countPlanWrites=planRequests.length;
  const countLedgerWrites=confirmationRequests.length;
- await click('#salary-calculator > summary');
  await page.type('[data-salary-base="salary"]','1.000,00');
  await page.type('[data-salary-base="seniorityRate"]','10');
  await page.type('[data-salary-base="meals"]','100');
@@ -555,60 +564,11 @@ try {
  assert.equal(confirmationRequests.length,countLedgerWrites);
  await page.setViewport({width:1440,height:960});
 
- await page.evaluate(()=>{window._appCategorias=[{id_categoria:'FOOD',nombre:'Alimentos',tipo_mov:'EGRESO'}];});
- await click('.planning-edit');await page.waitForSelector('#modal-financial-plan.modal-open');
- await page.$eval('#modal-financial-plan input[name=income]',el=>el.value='1000');
- await page.$eval('#modal-financial-plan input[name=reserve]',el=>el.value='100');
- await page.select('#modal-financial-plan select[name=repeat]','12');
- await click('#modal-financial-plan .planning-advanced summary');
- await click('#modal-financial-plan .planning-add-budget');
- await page.$eval('#modal-financial-plan [data-budget-row] input',el=>el.value='400');
- await click('#modal-financial-plan .planning-add-scenario');
- await page.type('#modal-financial-plan [data-scenario-row] input[type=text]','Compra simulada');
- await page.$eval('#modal-financial-plan [data-scenario-row] input[type=number]',el=>el.value='50');
- await click('#modal-financial-plan .modal-confirm');
- await page.waitForFunction(()=>!document.querySelector('#modal-financial-plan.modal-open'));
- await page.waitForFunction(()=>document.querySelector('.planning-metrics')?.textContent.includes('450,00'));
- assert.equal(planRequests.at(-1).plan.budgets[0].amount,400);assert.equal(planRequests.at(-1).plan.scenarios[0].amount,50);
- await page.select('.planning-horizon','12');await click('.planning-results summary');
- await page.waitForSelector('.planning-table tbody tr');
- assert.equal(await page.$$eval('.planning-table tbody tr',els=>els.length),12);
- assert.ok((await page.$eval('.planning-table tbody',el=>el.textContent)).includes('450,00'));
- await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-financial-plan')).opacity==='0');
- await page.screenshot({path:'.audit.local/planning-desktop.png'});
- await page.select('.planning-scope','ALL');await page.waitForNetworkIdle();
- assert.equal(await page.$eval('.planning-edit',el=>el.disabled),true);
- await page.select('.planning-scope','QA');await page.waitForNetworkIdle();
- await page.setViewport({width:390,height:844});await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
- await page.$eval('.planning-panel',el=>el.scrollIntoView({block:'start'}));
- assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);
- await click('.planning-edit');await page.waitForSelector('#modal-financial-plan.modal-open');
- assert.equal(await page.$eval('#modal-financial-plan input[name=income]',el=>el.value),'1000','plan survives reload from its API');
- assert.ok(await page.$eval('#modal-financial-plan .modal-dialog',el=>el.getBoundingClientRect().right<=innerWidth));
- await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-financial-plan')).opacity==='1');
- await page.screenshot({path:'.audit.local/planning-mobile.png'});
- await page.waitForSelector('#modal-financial-plan .context-help-trigger');
- const modalHelp='#modal-financial-plan .context-help-trigger';
- await page.focus(modalHelp);await page.waitForFunction(()=>!document.getElementById('fluxo-context-help').hidden);
- await page.keyboard.press('Enter');await page.keyboard.press('Escape');
- assert.equal(await page.$eval('#modal-financial-plan',el=>el.classList.contains('modal-open')),true,'Escape closes help before modal');
- await page.keyboard.press('Escape');
-
- // Confirm a forecast from the mobile modal, reviewing actual amount and date.
- await page.waitForFunction(()=>!document.querySelector('#modal-financial-plan.modal-open'));
- assert.equal(await page.$$eval('[data-confirm-item]',els=>els.length),0,'simulator has no promotion into ledger');
- assert.equal(confirmationRequests.length,0);
- await click('.planning-edit');await page.waitForSelector('#modal-financial-plan.modal-open');
- await page.$eval('#modal-financial-plan [data-installments]',el=>el.value='3');
- await click('#modal-financial-plan .planning-add-income');
- await page.type('#modal-financial-plan [data-income-row] input[type=text]','Ingreso adicional virtual');
- await page.$eval('#modal-financial-plan [data-income-row] input[type=number]',el=>el.value='200');
- await click('#modal-financial-plan .modal-confirm');
- await page.waitForFunction(()=>!document.querySelector('#modal-financial-plan.modal-open'));
- await page.waitForFunction(()=>document.querySelector('.planning-metrics')?.textContent.includes('683,34'));
- assert.equal(planRequests.at(-1).plan.scenarios[0].installments,3);assert.equal(planRequests.at(-1).plan.incomes[0].amount,200);
- assert.equal(await page.$$eval('.planning-pending-row',els=>els.length),4,'one virtual income and three installments');
-
+ // A hidden scenario is retained in storage; changing an Ahorro objective does not edit it.
+ const virtualMonth=await page.evaluate(()=>App.Store.mes);
+ plans[`QA:ARS:${virtualMonth}`]={reserve:100,budgets:[{category:'FOOD',amount:400}]};
+ fixtures.getDashboardData.kpisPorMoneda.ARS.reservas=50;
+ await page.evaluate(()=>App.API.invalidateAll());
  // A planned savings amount is edited from Ahorro independently of other budget fields.
  await page.setViewport({width:1440,height:960});await openNavigation(1440);
  await click('#tab-btn-ahorro');await page.waitForSelector('#aho-planificar-ahorro');
@@ -619,6 +579,8 @@ try {
  await page.waitForFunction(()=>!document.querySelector('#modal-aho-plan.modal-open'));
  assert.equal(planRequests.at(-1).reserveOnly,true);assert.equal(planRequests.at(-1).plan.reserve,250);assert.equal(planRequests.at(-1).plan.reserveInformational,true);
  await page.waitForFunction(()=>document.querySelector('#aho-monthly-target')?.textContent.includes('250,00'));
+ await page.waitForFunction(()=>document.querySelector('#aho-monthly-actual')?.textContent.includes('50,00'));
+ assert.equal(await page.$eval('#aho-monthly-percent',el=>el.textContent),'20%');
  assert.equal(plans[`${planRequests.at(-1).cuenta}:ARS:${planRequests.at(-1).mes}`].budgets[0].amount,400);assert.equal(plans[`${planRequests.at(-1).cuenta}:ARS:${planRequests.at(-1).mes}`].reserve,100);
  await openNavigation(1440);await click('#tab-btn-inversiones');
  await page.waitForSelector('#inv-registrar-transferencia',{visible:false});
@@ -636,12 +598,15 @@ try {
  await page.setViewport({width:390,height:844});await openNavigation(390);await click('#tab-btn-inversiones');
  await click('#inv-btn-posicion-inicial');await page.waitForSelector('#modal-inv-posicion-inicial.modal-open');
  assert.equal(await page.$eval('#modal-inv-posicion-inicial .modal-dialog',el=>el.getBoundingClientRect().width<=innerWidth),true);
- await page.$eval('#inv-inicial-fecha',el=>el.value='2026-01-05');
- await page.type('#inv-inicial-broker','Broker Test');
- await page.type('#inv-inicial-ticker','QAOPEN');
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-inv-posicion-inicial')).opacity==='1');
+ await page.$eval('#inv-inicial-fecha',el=>{el.value='2026-01-05';el.dispatchEvent(new Event('change',{bubbles:true}));});
+ await page.locator('#inv-inicial-broker').fill('Broker Test');
+ await page.locator('#inv-inicial-ticker').fill('QAOPEN');
  await page.select('#inv-inicial-moneda','USD');
- await page.type('#inv-inicial-cantidad','27');
- await page.type('#inv-inicial-valor','45.75');
+ await page.locator('#inv-inicial-cantidad').fill('27');
+ await page.locator('#inv-inicial-valor').fill('45.75');
+ assert.equal(await page.$eval('#inv-inicial-valor',el=>el.value),'45.75');
+ assert.equal(await page.$eval('#inv-inicial-fecha',el=>el.value),'2026-01-05');
  await click('#modal-inv-posicion-inicial .modal-confirm');
  await page.waitForFunction(()=>document.querySelector('#inv-operaciones-list')?.textContent.includes('QAOPEN'));
  assert.equal(openingRequests.at(-1).tipoOp,'POSICION_INICIAL');assert.equal(openingRequests.at(-1).idCuenta,'QA');
@@ -706,29 +671,38 @@ try {
  console.log('PASS: edit a zero-percent shared expense, settle, reopen and filter pending balances.');
 
  // Realistic family ledger, large figures and long labels at phone/tablet breakpoints.
- const richRows=[{...manual,id_movimiento:'RESP-MANUAL',importe:539526,descripcion:'Adoratrices Matrícula del colegio familiar',categoria_nombre:'Educación y gastos familiares compartidos'},
+ const richRows=[{...manual,id_movimiento:'RESP-MANUAL',id_categoria:'EDU',importe:539526,descripcion:'Adoratrices Matrícula del colegio familiar',categoria_nombre:'Educación y gastos familiares compartidos'},
  {...cardMovement,id_movimiento:'RESP-CARD',importe:48466.68,descripcion:'La segunda coo8758204-02/03-000-046 · Seguro del automóvil familiar'},
  {...current[2],id_movimiento:'RESP-INCOME',importe:3040200,descripcion:'Sueldo familiar de referencia'}];
  const richData={...operationData,movimientos:richRows,movimientosHistoricos:richRows,kpis:{ingresos:3040200,egresos:-587992.68,resultado:2452207.32},kpisPorMoneda:{ARS:{ingresos:3040200,egresos:587992.68,resultado:2452207.32}}};
  await page.setViewport({width:1440,height:960});await openNavigation(1440);await click('#nav-btn-dashboard');await page.waitForNetworkIdle();
  await click('#sidebar-collapse-btn');
  await page.$eval('.main-content',el=>el.scrollTop=0);
- if(await page.$eval('#dashboard-welcome',el=>!el.hidden))await click('#dashboard-guide-dismiss');
- assert.equal(await page.$eval('#dashboard-welcome',el=>el.hidden),true);
- await click('#dashboard-guide-open');assert.equal(await page.$eval('#dashboard-welcome',el=>el.hidden),false);
- await click('#dashboard-guide-dismiss');await click('#dashboard-compare-accounts');
- await page.waitForSelector('#modal-account-overview .account-overview-total');
- const beforeTotal=await page.$eval('#modal-account-overview .account-overview-total',el=>el.textContent);
- await page.locator('#modal-account-overview input[name=amount]').fill('100');
- assert.equal(await page.$eval('#modal-account-overview .account-overview-total',el=>el.textContent),beforeTotal,'internal simulation preserves total');
- assert.equal(await page.$$eval('#modal-account-overview .account-overview-row',els=>els.length),2);
- await click('#modal-account-overview .modal-cancel');
- await click('#dash-spending-limits .spending-limit-edit');
- await page.locator('#modal-spending-limits input[data-category="__total__"]').fill('1000');
+ await page.evaluate(async data=>{window._appCategorias=[{id_categoria:'EDU',nombre:'Educación y gastos familiares compartidos',tipo_mov:'EGRESO'}];const mod=await App.Modules.dashboard.load();mod._render(data);},richData);
+ assert.equal(await page.$('#dash-saving-simulation'),null);
+ assert.equal(await page.$('#dashboard-compare-accounts'),null);
+ await click('#dash-balance-info');await page.waitForSelector('#modal-dash-balance-detail.modal-open');
+ assert.match(await page.$eval('#modal-dash-balance-detail .balance-detail-lines',el=>el.textContent),/Ingresos.*Gastos.*Ahorro/s);
+ await click('#modal-dash-balance-detail .modal-cancel');
+ await click('#dash-spending-objectives-edit');await page.waitForSelector('#modal-spending-limits.modal-open');
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-spending-limits')).opacity==='1' && getComputedStyle(document.querySelector('#modal-spending-limits .modal-content')).transform==='matrix(1, 0, 0, 1, 0, 0)');
+ await page.locator('#modal-spending-limits input[data-category="__total__"]').fill('1000000');
+ await page.select('#modal-spending-limits .objective-row:has(input[data-category="EDU"]) select','PERCENT');
+ await page.locator('#modal-spending-limits input[data-category="EDU"]').fill('25');
  await click('#modal-spending-limits .modal-confirm');
- await page.waitForSelector('#dash-spending-limits progress');
  await page.waitForFunction(()=>!document.querySelector('#modal-spending-limits').classList.contains('modal-open'));
- assert.equal(await page.$eval('#dash-spending-limits progress',el=>el.max),1000);
+ await page.waitForSelector('#dash-spending-limits progress');
+ assert.equal(await page.$eval('#dash-spending-limits progress',el=>el.max),1000000);
+ await page.waitForSelector('[data-objective-category="EDU"] progress');
+ assert.equal(await page.$eval('[data-objective-category="EDU"] progress',el=>el.max),760050);
+ assert.ok(await page.$eval('[data-objective-category="EDU"] .spending-objective-caption',el=>el.textContent.includes('25%')));
+ await click('#dash-spending-objectives-edit');await page.waitForSelector('#modal-spending-limits.modal-open');
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#modal-spending-limits')).opacity==='1');
+ await page.$eval('#modal-spending-limits input[data-category="EDU"]',el=>{el.value='';el.dispatchEvent(new Event('input',{bubbles:true}));});
+ await click('#modal-spending-limits .modal-confirm');
+ await page.waitForFunction(()=>!document.querySelector('#modal-spending-limits.modal-open') && !document.querySelector('[data-objective-category="EDU"] progress'));
+ assert.ok(await page.$eval('#dash-mov-list',el=>el.textContent.includes('Adoratrices')));
+
  for(const width of [320,360,390,412,600,768,820,1024,1440]) {
   await page.setViewport({width,height:900});
   await page.waitForNetworkIdle();
@@ -809,5 +783,5 @@ try {
  assert.equal(darkLogos.length,1);assert.ok(darkLogos[0].includes('logo-dark'));
  await click('#sidebar-close');
  assert.deepEqual(errors,[]);
- console.log('PASS: login, simulator with virtual income and installments, independent savings targets, seven modules, five responsive views, shared analytics layout and typography, aligned totals and bounded ledger scrolling; account module gating, card carousel, crossed chart filters, grouped Resumen, badges, row details and payment toggles, five mobile forms, currency percentages, theme and CSP (mocked API).');
+ console.log('PASS: login, salary-only simulator, independent optional savings and expense goals, seven modules, five responsive views, shared analytics layout and typography, aligned totals and bounded ledger scrolling; account module gating, card carousel, crossed chart filters, grouped Resumen, badges, row details and payment toggles, five mobile forms, currency percentages, theme and CSP (mocked API).');
 }catch(error){console.log({confirmationRequests});if(browser){const pages=await browser.pages();console.log(await pages.at(-1).evaluate(()=>({toasts:[...document.querySelectorAll('.toast')].map(e=>e.textContent),inputs:[...document.querySelectorAll('#modal-confirm-planned-expense input, #modal-confirm-planned-expense select')].map(e=>({name:e.name,value:e.value,valid:e.checkValidity(),validation:e.validationMessage}))})));console.log(await pages.at(-1).evaluate(()=>[...document.querySelectorAll('.vista-container.active *')].filter(el=>el.scrollWidth>el.clientWidth+3&&el.getBoundingClientRect().width>0).map(el=>({tag:el.tagName,id:el.id,classes:el.className,width:el.clientWidth,scroll:el.scrollWidth})).slice(0,20)));await pages.at(-1).screenshot({path:'.audit.local/ux-failure.png'});}throw error;}finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

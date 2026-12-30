@@ -1,6 +1,5 @@
 import { cardMonthSummary, assessCardLimit } from '../../shared/card-month.js';
-import { mountSpendingLimits } from '../core/SpendingLimits.js';
-import { openAccountOverview } from '../core/AccountOverview.js';
+import { mountSpendingLimits, renderCategoryObjectives } from '../core/SpendingLimits.js';
 import { readSetting, saveSetting } from '../core/FinancialSettings.js';
 import { financialKind } from '../../shared/financial-model.js';
 import { dashboardCurrencyView } from '../../shared/dashboard-currency.js';
@@ -48,6 +47,8 @@ export class DashboardModule extends BaseModule {
   #moneyFlowPeriod = '6M'; // '6M' | '12M' | 'YTD'
   #kpisData = {};
   #lastRender = null;
+  #balanceDetail = null;
+  #balanceModal = null;
 
   get movData() { return this.#movData; }
 
@@ -283,7 +284,7 @@ export class DashboardModule extends BaseModule {
     const quote = App.Store.officialQuote;
     const view = dashboardCurrencyView(data, currency, quote?.rate);
     const kpis = { ...view.kpis, egresos: -view.kpis.egresos };
-    mountSpendingLimits(document.getElementById('dash-spending-limits'), view.rows, view.usdCardTotal>0 && view.convertedCount===0);
+    mountSpendingLimits(document.getElementById(this.vistaId), view.rows, view.usdCardTotal>0 && view.convertedCount===0);
     this.#lastRender = { cuenta: App.Store.cuenta, mes: App.Store.mes, data };
 
     const saldoValEl = document.getElementById('dash-saldo-val');
@@ -303,54 +304,13 @@ export class DashboardModule extends BaseModule {
     }
 
     if (convValEl) {
-      convValEl.textContent = projection.amount
-        ? 'Ahorro proyectado: ' + format(projection.amount)
-        : 'Sin ahorro proyectado';
+      convValEl.hidden = !projection.amount;
+      convValEl.textContent = projection.amount ? 'Ahorro previsto: ' + format(projection.amount) : '';
       convValEl.classList.toggle('dashboard-saving-tag', projection.amount > 0);
     }
-    const controls = document.getElementById('dash-projection-controls');
-    if (controls) controls.hidden = document.getElementById('btn-toggle-privacy')?.getAttribute('aria-pressed') === 'true';
-    const pendingEl = document.getElementById('dash-projection-pending');
-    if (pendingEl) pendingEl.textContent = projection.pendingRefunds
-      ? `No incluye ${format(projection.pendingRefunds)} de reintegros pendientes.` : '';
-    const wrap = document.getElementById('dash-projection-calc');
-    if (wrap) {
-      const item = (id, val) => { const el = wrap.querySelector('#' + id); if (el) el.textContent = val; };
-      item('dash-calc-ingresos', format(kpis.ingresos));
-      item('dash-calc-egresos', format(kpis.egresos));
-      item('dash-calc-apartado', format(-projection.netSaved));
-      item('dash-calc-restante', format(-projection.remaining));
-      item('dash-calc-reintegros', format(-projection.pendingRefunds));
-      item('dash-calc-total', format(projection.projected));
-      item('dash-calc-fx', !view.usdCardTotal ? '' : view.convertedCount && quote
-        ? `Tarjeta en USD ya incluida en egresos: ${App.Utils.formatearMonedaNativa(view.usdCardTotal, 'USD')} → ${format(view.convertedCardTotal)} al oficial venta ${format(quote.rate)}${quote.date ? ' (' + String(quote.date).slice(0, 10) + ')' : ''}.`
-        : `No incluye ${App.Utils.formatearMonedaNativa(view.usdCardTotal, 'USD')} de tarjeta: falta cotización oficial.`);
-    }
-
-    const simulator = document.getElementById('dash-saving-simulation');
-    if (simulator) {
-      const context = [App.Store.cuenta, App.Store.mes, currency].join(':');
-      const input = simulator.querySelector('input[type="number"]');
-      const toggle = simulator.querySelector('input[type="checkbox"]');
-      const output = simulator.querySelector('output');
-      const refund = simulator.querySelector('#dash-sim-refund');
-      if (simulator.dataset.context !== context || simulator.dataset.target !== String(projection.amount)) {
-        simulator.open = false;
-        input.value = projection.amount;
-        toggle.checked = false;
-        simulator.dataset.context = context;
-        simulator.dataset.target = projection.amount;
-      }
-      refund.hidden = !projection.pendingRefunds;
-      const update = () => {
-        if (!input.validity.valid) { output.textContent = 'Revisá el importe'; return; }
-        const draft = dashboardProjection(kpis, input.valueAsNumber, !refund.hidden && toggle.checked);
-        output.textContent = format(draft.projected);
-        output.classList.toggle('negativo', draft.projected < 0);
-      };
-      input.oninput = toggle.onchange = update;
-      update();
-    }
+    this.#balanceDetail={currency,kpis,projection,view,quote,cuenta:App.Store.cuenta,mes:App.Store.mes};
+    const info=document.getElementById('dash-balance-info');
+    if(info)info.disabled=document.getElementById('btn-toggle-privacy')?.getAttribute('aria-pressed')==='true';
     if (breakdownIngresosEl) {
       breakdownIngresosEl.textContent = format(kpis.ingresos);
     }
@@ -435,10 +395,6 @@ export class DashboardModule extends BaseModule {
 
         <div class="finset-dashboard">
 
-          <div class="dashboard-welcome" id="dashboard-welcome" hidden>
-            <div><strong>Tu resumen en 3 pasos</strong><p>Elegí la cuenta y el mes arriba, revisá el disponible proyectado y buscá tus movimientos. Podés volver a esta ayuda cuando quieras.</p></div>
-            <button type="button" class="btn btn-ghost" id="dashboard-guide-dismiss">Entendido</button>
-          </div>
           <!-- ═══ ROW 1: 4 TOP KPI CARDS ═══ -->
           <div class="finset-kpi-row" id="dash-kpi-grid">
 
@@ -450,6 +406,7 @@ export class DashboardModule extends BaseModule {
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
                   </div>
                   <span class="finset-kpi-title">Disponible proyectado</span>
+                  <button type="button" class="dash-balance-info" id="dash-balance-info" aria-label="Cómo se calcula el disponible" title="Cómo se calcula" disabled><span aria-hidden="true">!</span></button>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                   <button class="fhc-visibility-btn" id="btn-toggle-privacy" title="Ocultar/Mostrar saldo" aria-label="Alternar privacidad" aria-pressed="false">
@@ -462,32 +419,7 @@ export class DashboardModule extends BaseModule {
                 </div>
               </div>
               <div class="finset-kpi-value" id="dash-saldo-val">$ 0,00</div>
-              <span class="finset-kpi-subtext" id="dash-conversion-val">Disponible después de apartar el ahorro</span>
-              <div class="dashboard-projection-controls" id="dash-projection-controls" hidden>
-                <p id="dash-projection-pending" class="finset-kpi-subtext"></p>
-                <details id="dash-projection-calc">
-                  <summary>Ver cálculo</summary>
-                  <dl class="dashboard-projection-lines">
-                    <div><dt>Ingresos del mes</dt><dd id="dash-calc-ingresos"></dd></div>
-                    <div><dt>Gastos del mes</dt><dd id="dash-calc-egresos"></dd></div>
-                    <div><dt>Ahorro neto ya apartado</dt><dd id="dash-calc-apartado"></dd></div>
-                    <div><dt>Ahorro que falta apartar</dt><dd id="dash-calc-restante"></dd></div>
-                    <div><dt>Reintegros aún sin cobrar</dt><dd id="dash-calc-reintegros"></dd></div>
-                    <div><dt>Disponible proyectado</dt><dd id="dash-calc-total"></dd></div>
-                  </dl>
-                  <p class="finset-kpi-subtext" id="dash-calc-fx"></p>
-                </details>
-                <details id="dash-saving-simulation">
-                  <summary>Probar otro ahorro</summary>
-                  <label for="dash-sim-target">Ahorro que querés apartar este mes</label>
-                  <input class="input" id="dash-sim-target" type="number" min="0" step="0.01" inputmode="decimal" required>
-                  <label class="dashboard-projection-refund" id="dash-sim-refund" hidden>
-                    <input type="checkbox"> Simular que cobrás el reintegro pendiente
-                  </label>
-                  <div class="dashboard-projection-lines"><strong>Te quedaría</strong> <output for="dash-sim-target" aria-live="polite"></output></div>
-                  <p class="finset-kpi-subtext">Simulación. No guarda cambios ni mueve plata.</p>
-                </details>
-              </div>
+              <span class="finset-kpi-subtext" id="dash-conversion-val" hidden></span>
             </div>
 
             <!-- Card 2: Ingresos Totales -->
@@ -532,19 +464,12 @@ export class DashboardModule extends BaseModule {
                   <span>Gastos</span>
                 </span>
               </div>
+              <button type="button" id="dash-spending-objectives-edit" class="spending-objectives-link">Objetivos de gastos</button>
+              <div id="dash-spending-limits" class="spending-objective-inline" hidden></div>
             </div>
 
           </div>
 
-          <div class="dashboard-context-actions">
-            <button type="button" class="btn btn-outline btn-sm" id="dashboard-compare-accounts" hidden>Comparar cuentas</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="dashboard-guide-open" aria-controls="dashboard-welcome" aria-expanded="false">? Guía rápida</button>
-          </div>
-          <section class="finset-card spending-limits" id="dash-spending-limits">
-            <div class="planning-heading"><h2 class="finset-card-title">Límites de gastos</h2><button class="btn btn-outline btn-sm spending-limit-edit" type="button">Configurar límites</button></div>
-            <p class="planning-note spending-limit-note"></p>
-            <div class="spending-limit-list"></div>
-          </section>
           <!-- ═══ ROW 2: ANALYTICS & INSIGHTS (Money Flow + Top Categories) ═══ -->
           <div class="finset-grid-2col">
 
@@ -687,9 +612,9 @@ export class DashboardModule extends BaseModule {
                   <div class="bc-footer" id="dash-tc-subtotal" style="font-family:'Inter',sans-serif;font-size:0.75rem;font-weight:600;color:var(--texto-2);margin-top:4px;">Subtotal: —</div>
 
                   <!-- Credit card limit tracking (Salud financiera) -->
-                  <div class="dash-tc-limit-wrap" id="dash-tc-limit-wrap" style="cursor:pointer;" title="Clic para configurar tu tope de tarjeta de crédito">
+                  <div class="dash-tc-limit-wrap" id="dash-tc-limit-wrap" hidden>
                     <div class="dash-tc-limit-header">
-                      <span style="color:var(--texto-3);font-size:0.73rem;">Tope TC (<strong id="dash-tc-limit-pct">25%</strong> de ingresos)</span>
+                      <span style="color:var(--texto-3);font-size:0.73rem;">Objetivo TC (<strong id="dash-tc-limit-pct">25%</strong> de ingresos)</span>
                       <span id="dash-tc-limit-status" style="font-weight:700;font-size:0.73rem;color:var(--verde);">En rango</span>
                     </div>
                     <div class="dash-tc-limit-bar-bg">
@@ -774,21 +699,7 @@ export class DashboardModule extends BaseModule {
   // --- SECCIÓN 4: LISTENERS ---
 
   _bindListeners() {
-    const guide=document.getElementById('dashboard-welcome');
-    const guideOpen=document.getElementById('dashboard-guide-open');
-    const guideKey='fluxo_resumen_guide_v1:'+ (App.Auth?.user?.id || 'anonymous');
-    const showGuide=show=>{
-      if(guide)guide.hidden=!show;
-      guideOpen?.setAttribute('aria-expanded',String(show));
-    };
-    try {showGuide(localStorage.getItem(guideKey)!=='dismissed');}catch {showGuide(false);}
-    guideOpen?.addEventListener('click',()=>showGuide(guide.hidden));
-    document.getElementById('dashboard-guide-dismiss')?.addEventListener('click',()=>{
-      showGuide(false);try{localStorage.setItem(guideKey,'dismissed');}catch{}guideOpen?.focus();
-    });
-    const compare=document.getElementById('dashboard-compare-accounts');
-    if(compare)compare.hidden=App.Store.cuentas.filter(a=>a.activa!==false).length<2;
-    compare?.addEventListener('click',openAccountOverview);
+    document.getElementById('dash-balance-info')?.addEventListener('click',()=>this.#openBalanceDetail());
     // Privacy Toggle (Eye button)
     let isPrivacyActive = false;
     document.getElementById('btn-toggle-privacy')?.addEventListener('click', (event) => {
@@ -804,12 +715,12 @@ export class DashboardModule extends BaseModule {
       if (isPrivacyActive) {
         saldoValEl?.classList.add('privacy-masked');
         convValEl?.classList.add('privacy-masked');
-        document.getElementById('dash-projection-controls')?.setAttribute('hidden','');
+        document.getElementById('dash-balance-info').disabled=true;
         event.currentTarget.setAttribute('aria-pressed','true');
       } else {
         saldoValEl?.classList.remove('privacy-masked');
         convValEl?.classList.remove('privacy-masked');
-        document.getElementById('dash-projection-controls')?.removeAttribute('hidden');
+        document.getElementById('dash-balance-info').disabled=!this.#balanceDetail;
         event.currentTarget.setAttribute('aria-pressed','false');
       }
     });
@@ -846,9 +757,7 @@ export class DashboardModule extends BaseModule {
     });
 
     // Tope TC widget modal
-    document.getElementById('dash-tc-limit-wrap')?.addEventListener('click', () => {
-      this.#abrirModalTopeTC();
-    });
+
 
     // Money Flow Period switch (6M / 12M / Año actual)
     document.getElementById('dash-moneyflow-period')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
@@ -967,12 +876,36 @@ export class DashboardModule extends BaseModule {
     return { fechaInicio, fechaFin };
   }
 
+  #openBalanceDetail() {
+    const detail=this.#balanceDetail;
+    if(!detail || detail.cuenta!==App.Store.cuenta || detail.mes!==App.Store.mes || detail.currency!==App.Store.globalCurrency || document.getElementById('btn-toggle-privacy')?.getAttribute('aria-pressed')==='true')return;
+    const {currency,kpis,projection,view,quote}=detail;
+    const format=value=>App.Utils.formatearMonedaNativa(value,currency);
+    const lines=[
+      ['Ingresos',kpis.ingresos],
+      ['Gastos',kpis.egresos],
+      ['Ahorro neto ya apartado',-projection.netSaved],
+      ['Ahorro que falta apartar',-projection.remaining],
+      ['Reintegros pendientes de cobro',-projection.pendingRefunds],
+    ];
+    const fx=!view.usdCardTotal?'':view.convertedCount&&quote?
+      'Tarjeta en USD incluida en gastos: '+App.Utils.formatearMonedaNativa(view.usdCardTotal,'USD')+' al dólar oficial de venta '+format(quote.rate)+(quote.date?' ('+String(quote.date).slice(0,10)+')':'')+'.':
+      'Falta cotización oficial; no incluye '+App.Utils.formatearMonedaNativa(view.usdCardTotal,'USD')+' de tarjeta.';
+    const account=App.Store.cuentas.find(a=>a.id_cuenta_principal===detail.cuenta)?.nombre || '';
+    const modal=this.#balanceModal ||= new App.Modal('modal-dash-balance-detail');
+    modal.open({titulo:'Cómo se calcula el disponible',size:'sm',confirmLabel:'',cancelLabel:'Cerrar',body:`
+      <p class="planning-note">${App.Utils.escapeHtml(account)} · ${App.Utils.escapeHtml(App.Utils.formatearMes(detail.mes))} · ${currency}</p>
+      <dl class="balance-detail-lines">${lines.map(([label,value])=>`<div><dt>${label}</dt><dd>${format(value)}</dd></div>`).join('')}
+      <div class="balance-detail-total"><dt>Disponible proyectado</dt><dd id="dash-calc-total">${format(projection.projected)}</dd></div></dl>
+      ${fx?`<p class="planning-note">${App.Utils.escapeHtml(fx)}</p>`:''}
+      <p class="planning-note">Es el disponible del mes según registros y ahorro previsto; no es el saldo de tu banco.</p>`});
+  }
+
   #mostrarKpiSkeletons() {
-    const controls = document.getElementById('dash-projection-controls');
-    if (controls) controls.hidden = true;
-    for (const panel of document.querySelectorAll('#dash-projection-controls details')) panel.open = false;
+    this.#balanceDetail=null;
+    const info=document.getElementById('dash-balance-info');if(info)info.disabled=true;
     const previousTag = document.getElementById('dash-conversion-val');
-    if (previousTag) previousTag.textContent = '';
+    if (previousTag) {previousTag.textContent = '';previousTag.hidden=true;}
     const saldoValEl = document.getElementById('dash-saldo-val');
     const breakdownIngresosEl = document.getElementById('dash-breakdown-ingresos');
     const breakdownEgresosEl = document.getElementById('dash-breakdown-egresos');
@@ -1378,7 +1311,12 @@ export class DashboardModule extends BaseModule {
   }
 
   #updateTcLimitKpi() {
-    const tope=this.#getTopeTC();
+    const stored=readSetting('tope_tc');
+    const goal=document.getElementById('dash-tc-limit-wrap');
+    const enabled=!!stored&&stored.enabled!==false&&Number(stored.topePorcentaje)>0;
+    if(goal)goal.hidden=!enabled;
+    if(!enabled)return;
+    const tope=stored;
     const context=JSON.stringify([App.Auth?.user?.id,App.Store.cuenta,App.Store.mes]);
     const current=this.#tcSummaryContext===context && this.#lastRender?.cuenta===App.Store.cuenta && this.#lastRender?.mes===App.Store.mes;
     const result=assessCardLimit(this.#tcMonthSummary,current?this.#lastRender.data.movimientos:null,tope,App.Store.globalCurrency||'ARS',App.Store.officialQuote?.rate);
@@ -1390,7 +1328,7 @@ export class DashboardModule extends BaseModule {
     barEl.classList.remove('status-ok','status-warn','status-danger');barEl.classList.add(style);
     barEl.style.width=valid?Math.round(Math.min(100,Math.max(0,ratio*100)))+'%':'0%';
     statusEl.style.color=style==='status-danger'?'var(--rojo-text)':style==='status-ok'?'var(--verde-text)':'var(--amarillo-text)';
-    statusEl.textContent=valid?(ratio>1?'Excedido':ratio>.8?'Cerca del límite':'En rango')+' ('+result.usedPct.toFixed(0)+'%)':result.reason==='no-quote'?'Falta cotización':result.reason==='no-income'?'Sin ingresos compatibles':'Sin evaluar';
+    statusEl.textContent=valid?(ratio>1?'Objetivo superado':ratio>.8?'Cerca del objetivo':'En rango')+' ('+result.usedPct.toFixed(0)+'%)':result.reason==='no-quote'?'Falta cotización':result.reason==='no-income'?'Sin ingresos compatibles':'Sin evaluar';
   }
 
   #abrirModalTopeTC() {
@@ -1399,12 +1337,12 @@ export class DashboardModule extends BaseModule {
     const body = `
       <form id="form-tope-tc" style="display:flex; flex-direction:column; gap:14px;">
         <div class="form-group">
-          <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Tope de gasto con Tarjetas (% de tus ingresos mensuales)</label>
+          <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Objetivo de gastos con tarjetas (% de ingresos mensuales)</label>
           <div style="display:flex; align-items:center; gap:8px;">
             <input class="input" type="number" name="topePorcentaje" min="5" max="100" step="1" value="${tope.topePorcentaje || 25}" required style="width:120px;">
             <span style="font-size:0.95rem; font-weight:700; color:var(--texto);">%</span>
           </div>
-          <span style="font-size:0.75rem; color:var(--texto-3); margin-top:4px;">Límite personal de seguimiento; no determina por sí solo la capacidad de pago.</span>
+          <span style="font-size:0.75rem; color:var(--texto-3); margin-top:4px;">Referencia de presupuesto. No es el límite del banco.</span>
         </div>
         <div style="background:var(--card-bg, #f8fafc); border:1px solid var(--borde); border-radius:10px; padding:12px; font-size:0.82rem; color:var(--texto-2);">
           El cálculo usa la configuración de base y alcance del módulo Tarjetas. Podés cambiarlos desde ahí.
@@ -1413,14 +1351,14 @@ export class DashboardModule extends BaseModule {
     `;
 
     modal.open({
-      titulo: 'Configurar Tope de Tarjeta de Crédito',
+      titulo: 'Objetivo de gastos con tarjetas',
       body,
-      confirmLabel: 'Guardar Tope',
+      confirmLabel: 'Guardar objetivo',
       onConfirm: async (m) => {
         const fd = new FormData(m.getForm());
         const topePorcentaje = Number(fd.get('topePorcentaje')) || 25;
         await this.#saveTopeTC({ ...tope, topePorcentaje, topeMonto: null });
-        App.Toast.success('Tope de tarjeta actualizado.');
+        App.Toast.success('Objetivo de tarjetas actualizado.');
         m.close();
       }
     });
@@ -2173,8 +2111,9 @@ export class DashboardModule extends BaseModule {
 
       let expenseCategoriesHtml = '';
       sortedCatGroups.forEach(group => {
+        const ids=[...new Set(group.items.filter(m=>financialKind(m)==='EXPENSE').map(m=>m.id_categoria).filter(Boolean))];
         expenseCategoriesHtml += `
-          <div class="finset-cat-accordion is-open" data-cat-group="${App.Utils.escapeHtml(group.name)}">
+          <div class="finset-cat-accordion is-open" data-cat-group="${App.Utils.escapeHtml(group.name)}" data-objective-category="${ids.length===1?App.Utils.escapeHtml(ids[0]):''}">
             <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
               <div class="fca-header-left">
                 <span class="fca-chevron">
@@ -2238,6 +2177,7 @@ export class DashboardModule extends BaseModule {
     }
 
     listEl.innerHTML = `<div class="dh-accordions-wrap" style="max-height:480px; overflow-y:auto; padding-right:4px;">${accordionsHtml}</div>`;
+    renderCategoryObjectives(listEl,this.#movData);
 
     // Accordion toggle click listener
     listEl.querySelectorAll('.fca-header').forEach(headerEl => {

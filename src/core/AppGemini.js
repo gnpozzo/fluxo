@@ -449,10 +449,11 @@ export class GeminiChatController {
     if (topeActionMatch) {
       try {
         const topeData = JSON.parse(topeActionMatch[1]);
-        const topePct = Number(topeData.topePorcentaje) || 25;
+        const topePct = Number(topeData.topePorcentaje);
+        if(!Number.isFinite(topePct)||topePct<1||topePct>100)throw new Error('Objetivo inválido');
         const topeMonto = topeData.topeMonto ? Number(topeData.topeMonto) : null;
 
-        const objTope = { topePorcentaje: topePct, topeMonto };
+        const objTope = { enabled:true,topePorcentaje:topePct,topeMonto,modo:topeData.modo==='PERSONAL'?'PERSONAL':'TOTAL',baseIngreso:topeData.baseIngreso==='SUELDO'?'SUELDO':'TOTAL' };
         const saveobjTope = '<button type="button" class="btn btn-primary btn-sm gemini-save-setting" data-setting="tope_tc" data-account="'+App.Utils.escapeHtml(App.Store.cuenta)+'" data-currency="'+App.Utils.escapeHtml(App.Store.globalCurrency||'ARS')+'" data-value="'+App.Utils.escapeHtml(JSON.stringify(objTope))+'">Guardar en este ámbito</button>';
 
 

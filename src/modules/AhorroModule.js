@@ -24,6 +24,8 @@ export class AhorroModule extends BaseModule {
   #modal              = null;
   #vistaActual        = 'ARS'; // 'ARS' | 'USD'
   #planModal = null;
+  #goalSnapshot = null;
+  #goalContext = null;
   #tipoFiltro         = 'ALL'; // 'ALL' | 'DEPOSITO' | 'RETIRO'
   #busqueda           = '';
   #dataCompleta       = null;
@@ -50,15 +52,28 @@ export class AhorroModule extends BaseModule {
     if (!cuenta || !mes) return;
 
     const { fechaInicio, fechaFin } = this.#calcFechas(mes);
+    const identity=App.Auth?.user?.id, context=JSON.stringify([identity,cuenta,mes]);
+    const current=()=>App.Auth?.user?.id===identity && App.Store.cuenta===cuenta && App.Store.mes===mes;
+    this.#goalContext=context;this.#goalSnapshot=null;
     this.#mostrarKpiSkeletons();
+    const account=App.Store.cuentas.find(a=>a.id_cuenta_principal===cuenta);
+    const acceptGoal=data=>{
+      if(!current()||!data?.success)return;
+      this.#goalSnapshot=data.kpisPorMoneda||{};
+      this.#renderMonthlyGoal();
+    };
+    App.API.swr('api_getDashboardData',[cuenta,fechaInicio,fechaFin,account?.requiere_ajuste_cc_tc??false],App.API.defaultTtl,acceptGoal)
+      .then(r=>acceptGoal(r.data)).catch(()=>{if(current())this.#renderMonthlyGoal();});
+
 
     try {
       const resp = await App.API.swr(
         'api_getAhorros',
         [cuenta, fechaInicio, fechaFin],
         App.API.defaultTtl,
-        (freshData) => { if (freshData && freshData.success) this._render(freshData); }
+        (freshData) => { if (current() && freshData?.success) this._render(freshData); }
       );
+      if(!current())return;
       this._render(resp.data);
       App.Store.markModuloLoaded(this.moduleId);
     } catch (err) {
@@ -91,9 +106,7 @@ export class AhorroModule extends BaseModule {
 
     this.#vistaActual = App.Store.globalCurrency || 'ARS';
     this.#dataCompleta = data;
-    const monthlyTarget=App.Store.preferencias?.financial_plans?.[`${App.Store.cuenta}:${this.#vistaActual}:${App.Store.mes}`];
-    const targetNote=document.getElementById('aho-monthly-target');
-    if(targetNote)targetNote.textContent=monthlyTarget?.reserve?`Meta del mes: ${App.Utils.formatearMonedaNativa(monthlyTarget.reserve,this.#vistaActual)} · ${monthlyTarget.reserveInformational?'se descuenta solo del disponible proyectado':'reserva activa'}`:'Sin meta mensual definida.';
+    this.#renderMonthlyGoal();
     this.#cotizacion   = data.cotizacion;
 
     const { kpis } = data;
@@ -102,9 +115,9 @@ export class AhorroModule extends BaseModule {
     // Scorecard 1: ARS
     const valArsEl = document.getElementById('aho-kpi-val-ars');
     const subArsEl = document.getElementById('aho-kpi-sub-ars');
-    if (valArsEl) valArsEl.textContent = App.Utils.formatearMoneda(kpis.arsTotal);
+    if (valArsEl) valArsEl.textContent = App.Utils.formatearMonedaNativa(kpis.arsTotal,'ARS');
     if (subArsEl) {
-      subArsEl.textContent = tasa ? `Eq: USD ${App.Utils.formatearMoneda(kpis.arsTotal / tasa, false)}` : 'Eq: —';
+      subArsEl.textContent = tasa ? `Equiv. ${App.Utils.formatearMonedaNativa(kpis.arsTotal/tasa,'USD')}` : 'Eq: —';
     }
 
     // Scorecard 2: USD
@@ -112,13 +125,13 @@ export class AhorroModule extends BaseModule {
     const subUsdEl = document.getElementById('aho-kpi-sub-usd');
     if (valUsdEl) valUsdEl.textContent = 'US$ ' + Number(kpis.usdTotal || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     if (subUsdEl) {
-      subUsdEl.textContent = tasa ? `Eq: ARS ${App.Utils.formatearMoneda(kpis.usdTotal * tasa, false)} (1 USD = $${App.Utils.formatearMoneda(tasa, false)})` : 'Eq: —';
+      subUsdEl.textContent = tasa ? `Equiv. ${App.Utils.formatearMonedaNativa(kpis.usdTotal*tasa,'ARS')}` : 'Eq: —';
     }
 
     // Scorecard 3: Consolidado ARS
     const valConsolEl = document.getElementById('aho-kpi-val-consol');
     const subConsolEl = document.getElementById('aho-kpi-sub-consol');
-    if (valConsolEl) valConsolEl.textContent = kpis.consolidadoArs==null?'Ver ARS y USD':App.Utils.formatearMoneda(kpis.consolidadoArs);
+    if (valConsolEl) valConsolEl.textContent = kpis.consolidadoArs==null?'Ver ARS y USD':App.Utils.formatearMonedaNativa(kpis.consolidadoArs,'ARS');
     if (subConsolEl) {
       subConsolEl.textContent = this.#cotizacion?.fecha
         ? `Cotización: ${App.Utils.formatearFecha(this.#cotizacion.fecha)}`
@@ -164,6 +177,20 @@ export class AhorroModule extends BaseModule {
     if (!vista) return;
 
     vista.innerHTML = `
+      <section class="finset-card savings-monthly-card" id="aho-monthly-card">
+        <div class="savings-monthly-header">
+          <h3 class="finset-card-title">Ahorro del mes</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="aho-planificar-ahorro">Definir objetivo</button>
+        </div>
+        <div class="savings-monthly-value" id="aho-monthly-actual">—</div>
+        <div class="savings-monthly-caption">Apartado este mes</div>
+        <div class="savings-monthly-progress" id="aho-monthly-progress" hidden>
+          <div class="savings-monthly-label"><strong id="aho-monthly-target"></strong><span id="aho-monthly-percent"></span></div>
+          <progress id="aho-monthly-bar" max="100" value="0" aria-label="Avance del objetivo mensual"></progress>
+          <small id="aho-monthly-status"></small>
+        </div>
+      </section>
+      <h3 class="savings-section-title">Saldo acumulado en alcancías</h3>
       <!-- ═══ ROW 1: SCORECARDS FINSET ═══ -->
       <div class="finset-kpi-grid" id="aho-scorecards-grid" style="margin-bottom: 24px;">
         
@@ -225,12 +252,6 @@ export class AhorroModule extends BaseModule {
         </div>
 
       </div>
-
-      <section class="finset-card" aria-label="Ahorro del mes" style="margin-bottom:16px;padding:16px;">
-        <h3 class="finset-card-title">Ahorro del mes</h3>
-        <p class="finset-card-subtitle">La proyección reduce lo disponible en el Resumen. Solo los aportes registrados se suman a tus alcancías.</p>
-        <p class="finset-card-subtitle" id="aho-monthly-target"></p><button type="button" class="btn btn-outline btn-sm" id="aho-planificar-ahorro">Configurar ahorro mensual</button>
-      </section>
 
       <!-- ═══ ROW 2: ANALYTICS & INSIGHTS (Money Flow + Distribución por Alcancías) ═══ -->
       <div class="finset-grid-2col" style="margin-bottom: 24px;">
@@ -1067,17 +1088,36 @@ export class AhorroModule extends BaseModule {
 
   // --- SECCIÓN 8: LISTENERS ---
 
+  #renderMonthlyGoal(){
+    const currency=App.Store.globalCurrency||'ARS',context=JSON.stringify([App.Auth?.user?.id,App.Store.cuenta,App.Store.mes]);
+    const plan=App.Store.preferencias?.financial_plans?.[`${App.Store.cuenta}:${currency}:${App.Store.mes}`];
+    const target=Math.max(0,Number(plan?.reserve)||0);
+    const native=this.#goalContext===context?this.#goalSnapshot?.[currency]:null;
+    const actual=native && Number.isFinite(Number(native.reservas))?Math.max(0,Number(native.reservas)):null;
+    const format=value=>App.Utils.formatearMonedaNativa(value,currency);
+    const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
+    const button=document.getElementById('aho-planificar-ahorro');if(button)button.textContent=target?'Editar objetivo':'Definir objetivo';
+    set('aho-monthly-actual',format(actual));
+    const progress=document.getElementById('aho-monthly-progress');
+    if(progress)progress.hidden=!target;
+    set('aho-monthly-target',target?'Objetivo '+format(target):'');
+    set('aho-monthly-percent',target&&actual!=null?Math.round(actual/target*100)+'%':'—');
+    const bar=document.getElementById('aho-monthly-bar');
+    if(bar){bar.hidden=actual==null;bar.max=target||100;bar.value=actual==null?0:Math.min(target,actual);}
+    set('aho-monthly-status',actual==null?'Aportes no disponibles.':actual>=target?'Objetivo alcanzado':'Falta apartar '+format(target-actual));
+  }
+
   async #planificarAhorro() {
     const cuenta = App.Store.cuenta, mes = App.Store.mes, moneda = this.#vistaActual;
     try {
       const result = await App.API.fetch('/api/getFinancialPlan', {body:{cuenta,mes,moneda,actualSavings:true}});
       const plan = result.accounts?.find(a=>a.id_cuenta_principal===cuenta)?.months.find(m=>m.mes===mes)?.plan;
       const modal = this.#planModal ||= new App.Modal('modal-aho-plan');
-      modal.open({titulo:'Meta de ahorro · '+App.Utils.formatearMes(mes),confirmLabel:'Guardar objetivo',body:`
+      modal.open({titulo:'Objetivo de ahorro · '+App.Utils.formatearMes(mes),confirmLabel:'Guardar objetivo',body:`
         <form class="form-grid"><div class="form-group full-width">
-          <label for="aho-plan-reserve">Meta de ahorro en ${moneda}</label>
+          <label for="aho-plan-reserve">Objetivo mensual en ${moneda}</label>
           <input id="aho-plan-reserve" class="input" type="number" min="0" step="0.01" name="reserve" required value="${Number(plan?.reserve || 0)}">
-          <small>Se resta del disponible proyectado. No crea un depósito ni cambia tu saldo efectivo.</small>
+          <small>El importe que falte apartar se descuenta del disponible. No registra un depósito.</small>
         </div></form>`,onConfirm:async m=>{
           if (App.Store.cuenta!==cuenta || App.Store.mes!==mes || this.#vistaActual!==moneda) throw new Error('Cambió la cuenta, el mes o la moneda. Abrí el objetivo de nuevo.');
           const reserve = Number(new FormData(m.getForm()).get('reserve'));
@@ -1085,9 +1125,10 @@ export class AhorroModule extends BaseModule {
           const preferences=App.Store.preferencias||{},key=`${cuenta}:${moneda}:${mes}`;
           App.Store.setPreferencias({...preferences,financial_plans:{...(preferences.financial_plans||{}),[key]:{...(preferences.financial_plans?.[key]||{}),reserve,reserveInformational:true}}});
           for (const pattern of ['FinancialPlan','getDashboardData']) App.API.invalidatePattern(pattern);
+          this.#renderMonthlyGoal();
           App.Events.emit('data:changed');
           m.close();
-          App.Toast.success('Ahorro proyectado guardado. No se movió plata.');
+          App.Toast.success('Objetivo de ahorro guardado.');
         }});
     } catch (e) { App.Toast.error(e.message || 'No se pudo consultar el ahorro del mes.'); }
   }

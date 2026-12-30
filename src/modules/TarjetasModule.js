@@ -42,6 +42,7 @@ export class TarjetasModule extends BaseModule {
   #cardsContext = null;
   #loadSequence = 0;
   #incomeFailed = false;
+  #cardGoalModal = null;
   #selectedCuentaId = '';
   #txListImportar = [];
   #lastStatementPayload = null;
@@ -269,22 +270,22 @@ export class TarjetasModule extends BaseModule {
         </div>
 
         <!-- Card 3: Tope TC (Salud Financiera) -->
-        <div class="finset-kpi-card" id="tc-card-kpi-tope">
+        <div class="finset-kpi-card tc-optional-goal" id="tc-card-kpi-tope">
           <div class="finset-kpi-header">
             <div class="finset-kpi-title-wrap">
               <div class="finset-kpi-icon icon-purple">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
               </div>
               <div style="display:flex; flex-direction:column; line-height:1.2;">
-                <span class="finset-kpi-title">Límite mensual</span>
-                <span id="tc-tope-kpi-target" class="tc-limit-target">Todas las tarjetas · 25% de ingresos</span>
+                <span class="finset-kpi-title">Objetivo mensual</span>
+                <span id="tc-tope-kpi-target" class="tc-limit-target">Opcional</span>
               </div>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm" id="tc-edit-limit">Configurar</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="tc-edit-limit">Definir objetivo</button>
           </div>
           <div class="finset-kpi-value" id="tc-tope-kpi-val" style="font-size:1.35rem;">—</div>
           <div class="finset-goal-progress-wrap">
-            <div class="finset-goal-progress-bar" id="tc-limit-bar" role="progressbar" aria-label="Uso del límite" aria-valuemin="0" aria-valuemax="100">
+            <div class="finset-goal-progress-bar" id="tc-limit-bar" role="progressbar" aria-label="Avance del objetivo" aria-valuemin="0" aria-valuemax="100">
               <div class="finset-goal-progress-fill" id="tc-tope-progress-fill" style="width: 0%; background: var(--verde);"></div>
             </div>
           </div>
@@ -293,8 +294,8 @@ export class TarjetasModule extends BaseModule {
             <span class="finset-trend-pill trend-up" id="tc-tope-status-pill"><span>Sin evaluar</span></span>
           </div>
           <div class="tc-limit-metrics">
-            <div><span>Límite</span><strong id="tc-limit-amount">—</strong></div>
-            <div><span id="tc-limit-remaining-label">Margen</span><strong id="tc-limit-remaining">—</strong></div>
+            <div><span>Objetivo</span><strong id="tc-limit-amount">—</strong></div>
+            <div><span id="tc-limit-remaining-label">Restante</span><strong id="tc-limit-remaining">—</strong></div>
           </div>
           <p class="tc-limit-note" id="tc-limit-basis"></p>
         </div>
@@ -2095,7 +2096,17 @@ export class TarjetasModule extends BaseModule {
   }
 
   #updateTopeKpi() {
-    const tope={topePorcentaje:25,modo:'TOTAL',baseIngreso:'TOTAL',...readSetting('tope_tc')};
+    const stored=readSetting('tope_tc');
+    const enabled=!!stored&&stored.enabled!==false&&Number(stored.topePorcentaje)>0;
+    const card=document.getElementById('tc-card-kpi-tope'),button=document.getElementById('tc-edit-limit');
+    card?.classList.toggle('tc-optional-goal',!enabled);
+    if(button)button.textContent=enabled?'Editar objetivo':'Definir objetivo';
+    if(!enabled){
+      const target=document.getElementById('tc-tope-kpi-target');if(target)target.textContent='Opcional';
+      const val=document.getElementById('tc-tope-kpi-val');if(val)val.textContent='—';
+      return;
+    }
+    const tope={topePorcentaje:25,modo:'TOTAL',baseIngreso:'TOTAL',...stored};
     const currency=App.Store.globalCurrency||'ARS';
     const context=JSON.stringify([App.Auth?.user?.id,App.Store.cuenta,App.Store.mes]);
     if(this.#cardsContext!==context)return;
@@ -2110,14 +2121,14 @@ export class TarjetasModule extends BaseModule {
     const val=document.getElementById('tc-tope-kpi-val'), fill=document.getElementById('tc-tope-progress-fill'), bar=document.getElementById('tc-limit-bar'), status=document.getElementById('tc-tope-status-pill');
     const evaluated=result.ratio!=null;
     const color=!evaluated?'var(--texto-2)':result.ratio>1?'var(--rojo-text)':result.ratio>.8?'var(--amarillo-text)':'var(--verde-text)';
-    const pill=!evaluated?'Sin evaluar':result.ratio>1?'Excedido':result.ratio>.8?'Cerca del límite':'En rango';
+    const pill=!evaluated?'Sin evaluar':result.ratio>1?'Objetivo superado':result.ratio>.8?'Cerca del objetivo':'Dentro del objetivo';
     if(val){val.style.color=color;val.textContent=evaluated?result.usedPct.toLocaleString('es-AR',{maximumFractionDigits:1})+'%':'—';}
     if(fill){fill.style.background=color;fill.style.width=(evaluated?Math.max(0,Math.min(100,result.ratio*100)):0)+'%';}
     if(bar){if(evaluated){bar.setAttribute('aria-valuenow',String(Math.round(Math.max(0,Math.min(100,result.ratio*100)))));bar.setAttribute('aria-valuetext',Math.round(result.ratio*100)+'% del límite');}else {bar.removeAttribute('aria-valuenow');bar.removeAttribute('aria-valuetext');}}
     if(status){status.className='finset-trend-pill '+(!evaluated||result.ratio>.8&&result.ratio<=1?'trend-neutral':result.ratio>1?'trend-down':'trend-up');status.textContent=pill;}
     set('tc-tope-kpi-sub',evaluated?format(result.amount)+' de '+format(result.base):result.reason==='no-income'?'Sin '+baseLabel+' en '+currency:result.reason==='no-quote'?'Falta cotización oficial':this.#incomeFailed?'No se pudieron consultar los ingresos':'Consultando ingresos del mes…');
     set('tc-limit-amount',format(result.limit));
-    set('tc-limit-remaining-label',result.available<0?'Exceso':'Margen');
+    set('tc-limit-remaining-label',result.available<0?'Por encima':'Restante');
     set('tc-limit-remaining',format(result.available==null?null:Math.abs(result.available)));
     set('tc-limit-basis',(tope.modo==='PERSONAL'?'Consumos propios registrados.':'Resúmenes confirmados + consumos previstos.')+' Base: '+baseLabel+' de la cuenta y mes seleccionados.'+(result.convertedUsd?' USD convertido al oficial de venta '+format(quote.rate)+(quote.date?' · '+String(quote.date).slice(0,10):'')+'.':'')+(currency==='USD'?' Solo USD nativos.':''));
   }
@@ -2133,22 +2144,23 @@ export class TarjetasModule extends BaseModule {
       if (stored) tope = { ...tope, ...JSON.parse(stored) };
     } catch (_) {}
 
-    const modal = new App.Modal('modal-tc-tope');
+    const modal = this.#cardGoalModal ||= new App.Modal('modal-tc-tope');
     modal.open({
-      titulo: 'Configurar límite personal de tarjetas',
+      titulo: 'Objetivo de gastos con tarjetas',
       icono: 'credit_card',
       body: `
         <form id="form-tc-tope" style="display:flex; flex-direction:column; gap:14px;">
+          <label class="salary-check"><input type="checkbox" name="enabled" checked> Usar un objetivo mensual</label>
           <div>
-            <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Tope de gasto con Tarjetas (% del ingreso)</label>
-            <p style="font-size:0.8rem; color:var(--texto-3); margin:4px 0 8px;">Este es un límite personal. Considerá también gastos fuera de tarjeta y deudas pendientes.</p>
+            <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Objetivo de gastos con tarjetas (% del ingreso)</label>
+            <p style="font-size:0.8rem; color:var(--texto-3); margin:4px 0 8px;">Es una referencia de presupuesto, no el límite de crédito del banco.</p>
             <div style="display:flex; align-items:center; gap:8px;">
               <input class="input" type="number" name="topePorcentaje" min="5" max="100" step="1" value="${tope.topePorcentaje || 25}" required style="width:120px;">
               <span style="font-weight:700; color:var(--texto); font-size:1rem;">%</span>
             </div>
           </div>
           <div>
-            <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">¿Qué consumo medir contra el tope?</label>
+            <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">¿Qué consumos querés comparar?</label>
             <select class="input" name="modo" style="margin-top:4px;">
               <option value="TOTAL" ${tope.modo === 'TOTAL' ? 'selected' : ''}>Consumo Total del Resumen (Todas las imputaciones)</option>
               <option value="PERSONAL" ${tope.modo === 'PERSONAL' ? 'selected' : ''}>Solo Consumos Personales / Titular (Sin imputar a Hogar u otras cuentas)</option>
@@ -2171,10 +2183,10 @@ export class TarjetasModule extends BaseModule {
         const topePorcentaje = Number(fd.get('topePorcentaje')) || 25;
         const modo = fd.get('modo') || 'TOTAL';
         const baseIngreso = fd.get('baseIngreso') || 'TOTAL';
-        const nuevoTope = { topePorcentaje, modo, baseIngreso, topeMonto: null };
+        const nuevoTope = { enabled:fd.get('enabled')==='on',topePorcentaje, modo, baseIngreso, topeMonto: null };
         await saveSetting('tope_tc',nuevoTope);
         App.Events.emit('tope_tc:updated', nuevoTope);
-        App.Toast.success('Tope de tarjeta actualizado.');
+        App.Toast.success('Objetivo de tarjetas actualizado.');
         m.close();
         this.#updateTopeKpi();
       }

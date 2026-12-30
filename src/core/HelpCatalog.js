@@ -72,7 +72,7 @@ const scopes={
     'ahorro en pesos':entry('Saldo acumulado en ARS','Todos los depósitos menos los retiros registrados en pesos hasta el fin del mes seleccionado. No es solo el ahorro de ese mes. El objetivo mensual no se suma al saldo.'),
     'ahorro en dolares':entry('Saldo acumulado en USD','Todos los depósitos menos los retiros registrados en dólares hasta el fin del mes seleccionado. Las equivalencias en pesos son informativas y dependen de una cotización disponible.'),
     'total consolidado':entry('Consolidación de alcancías','No se suman directamente pesos con dólares. Si hay ahorro en ambas monedas sin una conversión verificada, consultá los saldos separados en lugar de interpretar este indicador como un total convertido.'),
-    'ahorro del mes':entry('Meta mensual informativa','La meta expresa cuánto querés ahorrar. No crea depósitos ni reduce el disponible del Resumen. Los saldos de las alcancías solo cambian al registrar aportes o retiros.'),
+    'ahorro del mes':entry('Objetivo mensual','Lo que falta apartar de tu objetivo se descuenta del disponible proyectado. El avance muestra los aportes ya registrados hacia ahorro o inversión sin duplicar transferencias internas. Las alcancías solo cambian con movimientos registrados.'),
     'flujo de ahorro':entry('Aportes y retiros por mes','Agrupa depósitos y retiros registrados para ver cómo cambia tu ahorro. El saldo acumulado de las alcancías usa también movimientos de meses anteriores.'),
     'distribucion por alcancias':entry('Dónde está tu ahorro','Compara los saldos registrados de tus alcancías. Cada saldo resulta de sus depósitos menos retiros hasta el período seleccionado; los objetivos previstos no se incluyen como dinero depositado.'),
     'mis alcancias':entry('Ahorro por objetivo','Cada alcancía tiene su moneda y sus aportes y retiros. Pasar dinero al bróker reduce la alcancía y se registra desde Ahorro con Inversiones como contraparte.'),
@@ -103,7 +103,7 @@ scopes.dashboard.ingresos=scopes.dashboard['ingresos totales'];
 scopes.dashboard.gastos=scopes.dashboard['gastos totales'];
 scopes.tarjetas['total en pesos']=entry('Resumen en pesos','Combina por tarjeta el resumen bancario guardado para el vencimiento seleccionado y, si falta, los consumos registrados. No mezcla pesos con dólares; los filtros de la lista no cambian el total de la factura.');
 scopes.tarjetas['total en dolares']=entry('Resumen en dólares','Total nativo por tarjeta y mes de vencimiento. Sin resumen guardado se usa el detalle cargado. La equivalencia al dólar oficial de venta es informativa.');
-scopes.tarjetas['limite mensual']=entry('Límite mensual','Compara todas las tarjetas de esta cuenta con el ingreso del mes y moneda seleccionados. Podés medir todos los consumos o solo los propios y usar como base ingresos o sueldo. No es el límite de crédito del banco.');
+scopes.tarjetas['objetivo mensual']=scopes.tarjetas['limite mensual']=entry('Objetivo mensual','Compara todas las tarjetas de esta cuenta con el ingreso del mes y moneda seleccionados. Podés medir todos los consumos o solo los propios y usar como base ingresos o sueldo. No es el límite de crédito del banco.');
 scopes.tarjetas['detalle de facturacion']=entry('Detalle de facturación','El selector superior cambia tarjeta o consolidado. Los consumos propios e imputados muestran los registros; el total oficial puede diferir de ese detalle.');
 scopes.tarjetas['consumos propios']=scopes.tarjetas['gastos personales'];
 

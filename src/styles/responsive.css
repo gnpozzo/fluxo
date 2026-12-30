@@ -375,3 +375,72 @@ body { font-family: var(--font-ui); }
   #toast-container .toast-success {pointer-events:none;}
   #toast-container .toast-success:not(.toast-leaving) .toast-close {pointer-events:auto;}
 }
+
+/* Contextual financial goals: no duplicated planning panels in Resumen. */
+.dash-balance-info {border:1.5px solid var(--primary);border-radius:50%;background:transparent;color:var(--primary);font:700 12px/1 var(--font-ui);width:22px;height:22px;flex:0 0 22px;display:grid;place-items:center;cursor:pointer;padding:0;}
+.dash-balance-info:disabled {opacity:.5;cursor:default;}
+.dash-balance-info:focus-visible {outline:2px solid var(--primary);outline-offset:3px;}
+.balance-detail-lines {display:grid;gap:10px;margin:16px 0;}
+.balance-detail-lines>div {display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14px;}
+.balance-detail-lines dt {color:var(--texto-2);}
+.balance-detail-lines dd {margin:0;font-weight:700;text-align:right;white-space:nowrap;}
+.balance-detail-lines .balance-detail-total {padding-top:12px;border-top:1px solid var(--borde);font-size:16px;}
+.balance-detail-total dt,.balance-detail-total dd {color:var(--texto);font-weight:800;}
+#dash-conversion-val[hidden],.spending-objective-inline[hidden],.savings-monthly-progress[hidden],.objective-row[hidden] {display:none!important;}
+.spending-objectives-link {justify-self:start;align-self:flex-start;background:none;border:0;padding:4px 0;color:var(--primary);font:650 12px/1.35 var(--font-ui);cursor:pointer;text-align:left;}
+.spending-objectives-link:hover {text-decoration:underline;}
+.spending-objective-inline {margin-top:6px;padding-top:8px;border-top:1px solid var(--borde);}
+.spending-objective-progress {display:grid;gap:4px;min-width:0;}
+.spending-objective-caption {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 6px;font-size:11px;color:var(--texto-2);}
+.spending-objective-caption strong {font-variant-numeric:tabular-nums;color:var(--texto);}
+.spending-objective-progress progress,.savings-monthly-progress progress {width:100%;height:7px;border:0;border-radius:999px;accent-color:var(--verde);}
+.spending-objective-progress progress[data-state=near] {accent-color:var(--amarillo-text);}
+.spending-objective-progress progress[data-state=over] {accent-color:var(--rojo-text);}
+.spending-objective-progress small {font-size:11px;color:var(--texto-2);line-height:1.3;}
+.finset-cat-accordion > .spending-objective-progress {margin:4px 12px 8px;padding:7px 10px;border-radius:10px;background:var(--fondo);}
+.spending-objectives-form {display:grid;gap:12px;}
+.objective-search,.objective-repeat {display:grid;gap:4px;font-size:13px;font-weight:650;}
+.objective-list {display:grid;gap:0;max-height:min(48vh,420px);overflow-y:auto;overscroll-behavior:contain;}
+.objective-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--borde);align-items:center;}
+.objective-controls {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:6px;}
+.objective-row .input,.objective-search .input,.objective-repeat .input {width:100%;min-width:0;min-height:44px;}
+.objective-equivalent {grid-column:2;font-size:11px;color:var(--texto-2);}
+.objective-equivalent:empty {display:none;}
+.savings-monthly-card {padding:18px 20px;margin-bottom:14px;border-color:var(--primary);}
+.savings-monthly-header {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.savings-monthly-value {margin:14px 0 2px;font:800 clamp(24px,6vw,35px)/1.2 Mulish,var(--font-ui);color:var(--texto);font-variant-numeric:tabular-nums;}
+.savings-monthly-caption,.savings-monthly-progress small {font-size:12px;color:var(--texto-2);}
+.savings-monthly-progress {display:grid;gap:8px;margin-top:16px;}
+.savings-monthly-label {display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--texto);}
+.savings-section-title {font:700 15px/1.4 var(--font-ui);margin:4px 0 10px;color:var(--texto-2);}
+#aho-scorecards-grid {gap:10px;}
+@media(max-width:767px){
+  .objective-row {grid-template-columns:minmax(0,1fr);gap:5px;}
+  .objective-equivalent {grid-column:1;}
+  .spending-objectives-link {min-height:36px;padding-bottom:0;}
+  #dash-saldo-card .finset-kpi-title-wrap {gap:5px;}
+  #dash-saldo-card .dash-balance-info {width:26px;height:26px;flex-basis:26px;}
+  #aho-scorecards-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+  #aho-card-kpi-consol {grid-column:1/-1;}
+  #aho-scorecards-grid .finset-kpi-title {font-size:12px!important;line-height:1.2;}
+  #aho-scorecards-grid .finset-kpi-icon {width:24px;height:24px;flex-basis:24px;}
+  #aho-scorecards-grid .finset-kpi-value {font-size:clamp(16px,4.8vw,24px)!important;}
+  #aho-scorecards-grid .finset-arrow-btn {display:none;}
+  #aho-scorecards-grid .finset-kpi-subtext {font-size:11px;flex:1 1 100%;}
+  #aho-scorecards-grid .finset-kpi-card {padding:12px;}
+  .savings-monthly-card {padding:14px;}
+  #aho-planificar-ahorro {min-height:40px;}
+}
+#tc-card-kpi-tope.tc-optional-goal {border-color:var(--borde);}
+#tc-card-kpi-tope.tc-optional-goal > :not(.finset-kpi-header) {display:none!important;}
+#dash-tc-limit-wrap[hidden] {display:none!important;}
+@media(max-width:767px){#tc-card-kpi-tope.tc-optional-goal {padding:12px;}}
+#dash-saldo-card .dash-balance-info {min-width:26px!important;min-height:26px!important;max-height:26px!important;border-radius:50%!important;}
+#dash-kpi-grid #dash-kpi-card-ingresos,#dash-kpi-grid #dash-kpi-card-gastos {justify-content:flex-start;gap:4px;}
+#dash-kpi-grid #dash-kpi-card-ingresos .finset-kpi-header,#dash-kpi-grid #dash-kpi-card-gastos .finset-kpi-header {min-height:32px;margin-bottom:10px;}
+.spending-objective-progress progress,.savings-monthly-progress progress {appearance:none;-webkit-appearance:none;overflow:hidden;background:var(--borde);}
+.spending-objective-progress progress::-webkit-progress-bar,.savings-monthly-progress progress::-webkit-progress-bar {background:var(--borde);border-radius:999px;}
+.spending-objective-progress progress::-webkit-progress-value,.savings-monthly-progress progress::-webkit-progress-value {background:var(--verde);border-radius:999px;}
+.spending-objective-progress progress[data-state=near]::-webkit-progress-value {background:var(--amarillo-text);}
+.spending-objective-progress progress[data-state=over]::-webkit-progress-value {background:var(--rojo-text);}
+.spending-objective-progress progress::-moz-progress-bar,.savings-monthly-progress progress::-moz-progress-bar {background:var(--verde);border-radius:999px;}
