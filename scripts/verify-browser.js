@@ -320,7 +320,7 @@ try {
  for(const [nav,button] of [['nav-btn-dashboard','dash-btn-nuevo-movimiento'],['tab-btn-tarjetas','tc-btn-nuevo-inline'],['tab-btn-cc','cc-btn-nuevo'],['tab-btn-ahorro','aho-btn-nuevo'],['tab-btn-inversiones','inv-btn-nuevo']]){
   await openNavigation(390);await click('#'+nav);
   await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
-  await click('#'+button);await page.waitForSelector('.modal-open');
+  if(button==='dash-btn-nuevo-movimiento'){await click('#topbar-btn-nuevo');await click('[data-qa-action=egreso]');}else await click('#'+button);await page.waitForSelector('.modal-open');
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.modal-open')).opacity==='1' && getComputedStyle(document.querySelector('.modal-open .modal-content')).transform==='matrix(1, 0, 0, 1, 0, 0)');
   const fit=await page.$eval('.modal-open .modal-dialog',el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth+2;});
   assert.ok(fit,'mobile form fits: '+button);
@@ -782,7 +782,11 @@ try {
   await page.screenshot({path:'.audit.local/responsive-ledger-'+width+'.png'});
  }
 
- fixtures.getDashboardData=richData;
+ // Dedicated handset fixture with six records, enough to exercise the four-row preview.
+ const older=[1,2,3].map((n)=>({...manual,id_movimiento:'RESP-OLDER-'+n,fecha:'2026-10-01',importe:100*n,descripcion:'Movimiento anterior '+n}));
+ const phoneRows=[...richRows,...older];
+ fixtures.getDashboardData={...richData,movimientos:phoneRows,movimientosHistoricos:phoneRows,kpis:{...richData.kpis,egresos:-588592.68,resultado:2451607.32},kpisPorMoneda:{ARS:{ingresos:3040200,egresos:588592.68,resultado:2451607.32},USD:{ingresos:0,egresos:0,resultado:0}}};
+ await page.evaluate(()=>localStorage.removeItem('fluxo-summary-first-use:'+App.Auth.user.id));
  const phone=await browser.newPage();
  await phone.setViewport({width:412,height:915,isMobile:true,hasTouch:true,deviceScaleFactor:3});
  phone.on('pageerror',error=>errors.push(error.message));
@@ -794,7 +798,30 @@ try {
  });
  await phone.goto(url,{waitUntil:'networkidle0'});
  await phone.waitForFunction(()=>window.App?.Auth?.user?.id && getComputedStyle(document.querySelector('#login-overlay')).display==='none');
+ await phone.waitForSelector('.dash-recent-movements .dash-preview-row');
+ assert.equal(await phone.$$eval('.dash-recent-movements .dash-preview-row',nodes=>nodes.length),4);
+ assert.equal(await phone.$eval('#dash-ledger-toggle',el=>el.textContent.includes('6 movimientos')),true);
+ await phone.waitForSelector('#dash-first-use-guide:not([hidden])');
+ assert.equal(await phone.$eval('#dash-btn-nuevo-movimiento',el=>getComputedStyle(el).display),'none');
+ assert.equal(await phone.$eval('#dash-widget-modules',el=>el.getBoundingClientRect().height),0);
+ await phone.screenshot({path:'.audit.local/stitch-first-use.png'});
+ await phone.locator('#dash-guide-ok').click();
+ await phone.waitForFunction(()=>document.getElementById('dash-first-use-guide').hidden);
+ await phone.locator('#dash-ledger-toggle').click();
  await phone.waitForSelector('#dash-mov-list [data-id="RESP-MANUAL"]');
+ assert.equal(await phone.$$eval('#dash-mov-list .dh-drill-row',nodes=>nodes.length),6);
+ await phone.locator('#dash-ledger-toggle').click();
+ await phone.waitForFunction(()=>document.querySelectorAll('.dash-recent-movements .dash-preview-row').length===4);
+ await phone.locator('#dash-category-chart-toggle').click();
+ assert.equal(await phone.$eval('#dash-category-chart-toggle',el=>el.getAttribute('aria-expanded')),'true');
+ await phone.locator('#dash-category-chart-toggle').click();
+ await phone.waitForFunction(()=>document.querySelector('#dash-category-chart-toggle').getAttribute('aria-expanded')==='false');
+ await phone.$eval('.main-content',el=>el.scrollTop=0);
+ await phone.screenshot({path:'.audit.local/stitch-summary-mobile.png'});
+ await phone.reload({waitUntil:'networkidle0'});
+ await phone.waitForSelector('.dash-recent-movements');
+ assert.equal(await phone.$eval('#dash-first-use-guide',el=>el.hidden),true,'welcome is not repeated after reload');
+
  assert.equal(await phone.evaluate(()=>document.documentElement.clientWidth),412,'mobile layout viewport matches CSS width');
  assert.ok(await phone.$eval('.app-header',el=>el.getBoundingClientRect().height<145));
  assert.equal(await phone.$eval('#sidebar-toggle',el=>getComputedStyle(el).display),'none','no second navigation trigger');

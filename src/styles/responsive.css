@@ -444,3 +444,111 @@ body { font-family: var(--font-ui); }
 .spending-objective-progress progress[data-state=near]::-webkit-progress-value {background:var(--amarillo-text);}
 .spending-objective-progress progress[data-state=over]::-webkit-progress-value {background:var(--rojo-text);}
 .spending-objective-progress progress::-moz-progress-bar,.savings-monthly-progress progress::-moz-progress-bar {background:var(--verde);border-radius:999px;}
+
+/* Resumen: mobile-first hierarchy from the approved first-use prototype.
+   Use the actual ledger and existing navigation, not a static HTML replica. */
+.dash-first-use-guide,.dash-ledger-toggle,.dash-chart-toggle,.dash-category-share{display:none}
+.dash-available-line{display:flex;justify-content:flex-end;align-items:baseline;gap:8px;flex-wrap:wrap}
+.dash-balance-deficit{display:inline-flex;padding:4px 9px;border-radius:999px;font-weight:700;font-size:11px;color:var(--rojo-text);background:var(--rojo-bg,var(--fondo));border:1px solid currentColor}
+.dash-manual-filter-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#dash-widget-movimientos > .chart-filter-status{margin-top:8px}
+#dash-widget-movimientos > .chart-filter-status[data-active="false"]{display:none}
+@media(max-width:767px){
+  #vista-dashboard .finset-dashboard{gap:16px;padding-bottom:14px}
+  #vista-dashboard .finset-kpi-card,#vista-dashboard .finset-card{border-radius:16px;box-shadow:0 1px 2px rgba(27,27,102,.045)}
+  #vista-dashboard .finset-kpi-card:hover{transform:none}
+  #vista-dashboard .dash-first-use-guide:not([hidden]){display:grid;gap:6px;background:var(--primary-tint);border:1px solid var(--borde);border-radius:16px;padding:11px 13px;margin:0}
+  .dash-guide-heading{display:flex;align-items:center;gap:8px;color:var(--primary);font-size:13px}
+  .dash-guide-mark{font-size:17px;line-height:1}
+  .dash-guide-heading strong{flex:1;min-width:0}
+  #vista-dashboard .dash-guide-heading button{background:transparent;border:0;color:var(--texto-2);font-size:22px;line-height:1;min-width:34px;min-height:34px}
+  .dash-first-use-guide p{margin:0;font-size:12px;line-height:1.5;color:var(--texto-2)}
+  #vista-dashboard #dash-guide-ok{justify-self:end;min-height:36px;color:var(--primary);font-weight:700;border:0;background:transparent;padding:0 8px;border-radius:8px}
+  #vista-dashboard #dash-kpi-grid{gap:9px}
+  #vista-dashboard #dash-saldo-card{padding:14px 15px;min-height:0;gap:9px;border:1px solid var(--borde)}
+  #vista-dashboard #dash-saldo-card .finset-kpi-header{margin:0;flex-wrap:nowrap;align-items:center}
+  #vista-dashboard #dash-saldo-card .finset-kpi-title{font-size:13px;font-weight:650}
+  #vista-dashboard #dash-saldo-card #dash-saldo-val{font-size:clamp(25px,7.4vw,34px)!important;font-weight:800;line-height:1.16}
+  #vista-dashboard .dash-available-line{justify-content:space-between;align-items:center}
+  #vista-dashboard #dash-kpi-grid .finset-kpi-value{text-align:left}
+  #vista-dashboard #dash-kpi-card-ingresos,#vista-dashboard #dash-kpi-card-gastos{padding:12px;min-height:112px;gap:5px}
+  #vista-dashboard #dash-kpi-card-ingresos .finset-kpi-header,#vista-dashboard #dash-kpi-card-gastos .finset-kpi-header{min-height:30px;margin-bottom:4px;gap:1px}
+  #vista-dashboard #dash-kpi-card-ingresos .finset-kpi-value,#vista-dashboard #dash-kpi-card-gastos .finset-kpi-value{font-size:clamp(15px,4.6vw,23px)!important;line-height:1.2}
+  #vista-dashboard #dash-kpi-grid .finset-kpi-footer{gap:3px;justify-content:flex-start;align-items:center}
+  #vista-dashboard #dash-kpi-grid .finset-kpi-footer .finset-kpi-subtext{font-size:10.5px!important;line-height:1.3;flex:0 0 100%}
+  #vista-dashboard .finset-trend-pill{font-size:10.5px;line-height:1.3;padding:3px 6px}
+  #vista-dashboard #dash-spending-objectives-edit{min-height:34px;font-size:12px;line-height:1.25;padding:5px 0}
+  #vista-dashboard .ux-analytics-layout,#vista-dashboard .ux-analytics-charts{gap:16px;margin-bottom:0}
+  #vista-dashboard .ux-auxiliary-panels{display:none}
+  #vista-dashboard #dash-widget-movimientos,#vista-dashboard #dash-widget-categories,#vista-dashboard #dash-widget-moneyflow{padding:13px 12px}
+  #vista-dashboard #dash-widget-movimientos .finset-card-header{gap:9px}
+  #vista-dashboard #dash-widget-movimientos .dh-drilldown-left{min-width:0!important}
+  #vista-dashboard #dash-mov-badge .dh-badge-dot{display:none}
+  #vista-dashboard #dash-mov-title{font-size:16px;font-weight:750}
+  #vista-dashboard #dash-mov-summary{margin-top:4px;font-size:11px!important}
+  #vista-dashboard .ux-summary-mov-header{grid-template-columns:minmax(0,1fr) auto!important;align-items:center}
+  #vista-dashboard .ux-summary-mov-header>.dh-drilldown-left{grid-column:1;grid-row:1}
+  #vista-dashboard .ux-summary-mov-header>#dash-btn-nuevo-movimiento{grid-column:1;grid-row:2;justify-self:start;font-size:12px;min-height:40px;border-radius:10px;padding:7px 12px}
+  #vista-dashboard .ux-summary-mov-header>#dash-account-transfer{grid-column:2;grid-row:2;justify-self:end;min-height:40px;border-radius:10px;font-size:12px;padding:7px 12px}
+  #vista-dashboard .ux-summary-mov-header>.finset-card-actions{grid-column:1/-1;grid-row:3;gap:8px}
+  #vista-dashboard #dash-mov-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;border-radius:10px;padding:3px}
+  #vista-dashboard #dash-mov-tabs .dh-tab-btn{min-height:35px;font-size:12px}
+  #vista-dashboard .dh-search-box{border-radius:10px}
+  #vista-dashboard .ux-filter-trigger{border-radius:10px}
+  #vista-dashboard #dash-mov-list{margin-top:8px!important}
+  #vista-dashboard .dash-recent-movements{display:grid;gap:0}
+  #vista-dashboard .dash-preview-row{padding:9px 2px!important;min-height:60px;grid-template-columns:minmax(0,1fr) minmax(74px,auto)!important;grid-template-areas:"main amount" "medio medio"!important;gap:4px 7px!important;border-bottom:1px solid var(--borde);border-radius:0!important;align-items:center}
+  #vista-dashboard .dash-preview-row .dh-item-icon{width:30px;height:30px;min-width:30px;flex-basis:30px;border-radius:9px}
+  #vista-dashboard .dash-preview-row .dh-col-main{min-width:0}
+  #vista-dashboard .dash-preview-row .dh-row-desc{font-size:12px!important;line-height:1.35;word-break:break-word}
+  #vista-dashboard .dash-preview-row .dh-row-date{font-size:10.5px!important;line-height:1.3}
+  #vista-dashboard .dash-preview-row .dh-col-amount{font-weight:700;font-size:12px!important;align-self:center;white-space:nowrap}
+  #vista-dashboard .dash-preview-row .dh-col-medio{display:flex;flex-direction:row;align-items:center;justify-content:flex-end}
+  #vista-dashboard .dash-preview-row .dh-pill-medio{margin-right:auto;font-size:10px}
+  #vista-dashboard .dash-preview-row .operation-badge{font-size:9.5px;padding:2px 4px}
+  #vista-dashboard .dash-ledger-toggle{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-top:9px;border:1px solid var(--borde);border-radius:10px;font:650 13px/1.2 var(--font-ui);color:var(--primary);background:var(--primary-tint);cursor:pointer}
+  #vista-dashboard .dash-ledger-toggle span{font-size:20px;line-height:1}
+  #vista-dashboard .dash-manual-filter-chips,#vista-dashboard .chart-filter-status{margin-top:6px}
+  #vista-dashboard .chart-filter-status>span{display:none}
+  #vista-dashboard #dash-widget-categories .finset-categories-side-wrap{flex-direction:column;gap:6px}
+  #vista-dashboard #dash-categories-legend{max-height:none;overflow:visible;scrollbar-gutter:auto;display:grid;gap:7px}
+  #vista-dashboard #dash-categories-legend .fintech-legend-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 9px;padding:8px 3px}
+  #vista-dashboard .dash-category-share{grid-column:1/-1;display:block;height:6px;background:var(--borde);border-radius:8px;overflow:hidden}
+  #vista-dashboard .dash-category-share>span{display:block;height:100%;border-radius:8px;min-width:0}
+  #vista-dashboard #dash-categories-legend .fintech-legend-right{gap:6px}
+  #vista-dashboard #dash-widget-categories:not(.dash-category-chart-open) .fintech-donut-wrapper{display:none}
+  #vista-dashboard .dash-chart-toggle{display:block;align-self:center;min-height:40px;border:0;background:transparent;color:var(--primary);font-size:12px;font-weight:650;cursor:pointer}
+  #vista-dashboard #dash-widget-moneyflow .finset-card-header{gap:8px}
+  #vista-dashboard #dash-widget-moneyflow .finset-card-header>div:last-child{width:100%}
+  #vista-dashboard #dash-widget-moneyflow .fintech-pill-switch{max-width:100%}
+  #vista-dashboard #dash-widget-moneyflow .fintech-pill-btn{font-size:11px}
+  .main-wrapper:has(#vista-dashboard.active) .app-header #topbar-btn-nuevo{border-radius:10px!important}
+}
+@media(min-width:375px) and (max-width:767px){
+  .main-wrapper:has(#vista-dashboard.active) #topbar-btn-nuevo{width:auto!important;min-width:70px;gap:4px;padding:0 9px!important}
+  .main-wrapper:has(#vista-dashboard.active) #topbar-btn-nuevo>span{display:inline;font-size:12px}
+}
+@media(max-width:359px){
+  #vista-dashboard #dash-saldo-card .finset-kpi-header{flex-wrap:wrap}
+  #vista-dashboard .dash-preview-row .dh-col-amount{font-size:11px!important}
+  #vista-dashboard #dash-mov-summary{font-size:10.5px!important}
+}
+@media(max-width:767px){
+  #vista-dashboard .ux-summary-mov-header>#dash-btn-nuevo-movimiento{display:none}
+  #vista-dashboard .ux-summary-mov-header>#dash-account-transfer{grid-column:2;grid-row:1}
+  #vista-dashboard .ux-summary-mov-header>.finset-card-actions{grid-row:2}
+  #vista-dashboard .ux-summary-mov-header:not(:has(#dash-account-transfer:not([hidden])))>.dh-drilldown-left{grid-column:1/-1}
+}
+@media(max-width:767px){
+  #vista-dashboard .dash-ledger-collapse{margin:0 0 10px}
+  .main-wrapper:has(#vista-dashboard.active) .topbar-quick-add-menu{position:fixed;top:54px;right:12px;left:auto;width:min(310px,calc(100vw - 24px));max-height:calc(100dvh - 140px);overflow:auto}
+}
+@media(max-width:767px){
+  #vista-dashboard #dash-kpi-grid .finset-kpi-value{margin-bottom:1px}
+  #vista-dashboard .dash-balance-deficit{border-color:transparent;background:color-mix(in srgb,var(--rojo) 10%,var(--superficie))}
+  #vista-dashboard .dash-preview-row{background:transparent!important;border:0!important;border-bottom:1px solid var(--borde)!important;box-shadow:none!important;min-height:0;gap:3px 7px!important}
+  #vista-dashboard .dash-preview-row:hover{transform:none;background:var(--superficie-hover)!important}
+  #vista-dashboard .dash-preview-row .dh-row-date{color:var(--texto-2)}
+  #vista-dashboard .dash-preview-row .dh-col-medio:empty{display:none}
+  #vista-dashboard .dash-preview-row .dh-col-medio .btn-toggle-pago{min-height:34px;padding:3px 8px}
+}

@@ -19,7 +19,7 @@ import Chart from 'chart.js/auto';
 
 export class DashboardModule extends BaseModule {
 
-  #cross = new ChartFilters(() => { this.#renderMovimientos(); this.#renderMoneyFlowChart(); this.#renderTopCategoriesWidget(); this.#cross.status(document.getElementById(this.vistaId)); });
+  #cross = new ChartFilters(() => { this.#renderMovimientos(); this.#renderMoneyFlowChart(); this.#renderTopCategoriesWidget(); this.#cross.status(document.getElementById(this.vistaId)); if(this.#mobileMedia.matches&&this.#cross.active)document.getElementById('dash-widget-movimientos')?.scrollIntoView({block:'start',behavior:'smooth'}); });
   get moduleId() { return 'dashboard'; }
   get vistaId()  { return 'vista-dashboard'; }
 
@@ -50,6 +50,12 @@ export class DashboardModule extends BaseModule {
   #lastRender = null;
   #balanceDetail = null;
   #balanceModal = null;
+  #mobileLedgerExpanded = false;
+  #mobileContext = null;
+  #guideUser = null;
+  #guideVisible = false;
+  #mobileMedia = window.matchMedia("(max-width: 767px)");
+  #mobileChanged = () => { this.#showFirstUseGuide(); this.#renderMovimientos(); };
 
   get movData() { return this.#movData; }
 
@@ -59,10 +65,12 @@ export class DashboardModule extends BaseModule {
     this._buildVista();
     this._bindListeners();
     this._subscribeEvents();
+    this.#mobileMedia.addEventListener('change',this.#mobileChanged);
     App.log('DashboardModule', 'init', 'Dashboard unificado iniciado');
   }
 
   destruir() {
+    this.#mobileMedia.removeEventListener('change',this.#mobileChanged);
     this.#moneyFlowChartInstance?.destroy();
     this.#categoriesDonutInstance?.destroy();
     super.destruir();
@@ -279,6 +287,9 @@ export class DashboardModule extends BaseModule {
     this.#cross.resetContext([App.Store.cuenta, App.Store.mes, App.Store.globalCurrency].join(':'));
     this.#cross.status(document.getElementById(this.vistaId));
     if (!data?.success) return;
+    const mobileContext=[App.Auth?.user?.id,App.Store.cuenta,App.Store.mes,App.Store.globalCurrency].join(':');
+    if(this.#mobileContext!==mobileContext){this.#mobileContext=mobileContext;this.#mobileLedgerExpanded=false;}
+    this.#showFirstUseGuide();
 
     const originalData=data;
     data=includeTestingTransfers(data);
@@ -307,6 +318,8 @@ export class DashboardModule extends BaseModule {
       saldoValEl.textContent = format(projection.projected);
       saldoValEl.classList.toggle('negativo', projection.projected < 0);
     }
+    const deficit=document.getElementById('dash-balance-deficit');
+    if(deficit){deficit.dataset.deficit=String(projection.projected<0);deficit.hidden=projection.projected>=0||document.getElementById('btn-toggle-privacy')?.getAttribute('aria-pressed')==='true';}
 
     if (convValEl) {
       convValEl.hidden = !projection.amount;
@@ -345,11 +358,11 @@ export class DashboardModule extends BaseModule {
         const diff = (kpis.ingresos || 0) - prev.ingresos;
         const pct = Math.min(Math.abs((diff / prev.ingresos) * 100), 999).toFixed(1);
         const isUp = diff >= 0;
+        ingTrendEl.hidden=false;ingTrendEl.title='Respecto del mes anterior';
         ingTrendEl.className = `finset-trend-pill ${isUp ? 'trend-up' : 'trend-down'}`;
         ingTrendEl.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="${isUp ? '18 15 12 9 6 15' : '6 9 12 15 18 9'}"/></svg><span>${isUp ? '+' : '-'}${pct}%</span>`;
       } else {
-        ingTrendEl.className = 'finset-trend-pill trend-up';
-        ingTrendEl.innerHTML = '<span>Ingresos</span>';
+        ingTrendEl.hidden=true;ingTrendEl.textContent='';
       }
     }
 
@@ -359,11 +372,11 @@ export class DashboardModule extends BaseModule {
         const diff = Math.abs(kpis.egresos || 0) - prev.egresos;
         const pct = Math.min(Math.abs((diff / prev.egresos) * 100), 999).toFixed(1);
         const spentMore = diff > 0;
+        gasTrendEl.hidden=false;gasTrendEl.title='Respecto del mes anterior';
         gasTrendEl.className = `finset-trend-pill ${spentMore ? 'trend-down' : 'trend-up'}`;
         gasTrendEl.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="${spentMore ? '6 9 12 15 18 9' : '18 15 12 9 6 15'}"/></svg><span>${spentMore ? '+' : '-'}${pct}%</span>`;
       } else {
-        gasTrendEl.className = 'finset-trend-pill trend-neutral';
-        gasTrendEl.innerHTML = '<span>Gastos</span>';
+        gasTrendEl.hidden=true;gasTrendEl.textContent='';
       }
     }
 
@@ -400,6 +413,11 @@ export class DashboardModule extends BaseModule {
 
         <div class="finset-dashboard">
 
+          <aside id="dash-first-use-guide" class="dash-first-use-guide" hidden aria-label="Guía de primer ingreso">
+            <div class="dash-guide-heading"><span class="dash-guide-mark" aria-hidden="true">✦</span><strong>Tu Resumen en 3 pasos</strong><button type="button" id="dash-guide-close" aria-label="Cerrar guía">×</button></div>
+            <p>Revisá tu disponible, buscá movimientos y tocá una categoría para ver sus gastos.</p>
+            <button type="button" id="dash-guide-ok">Entendido</button>
+          </aside>
           <!-- ═══ ROW 1: 4 TOP KPI CARDS ═══ -->
           <div class="finset-kpi-row" id="dash-kpi-grid">
 
@@ -423,7 +441,7 @@ export class DashboardModule extends BaseModule {
                   </button>
                 </div>
               </div>
-              <div class="finset-kpi-value" id="dash-saldo-val">$ 0,00</div>
+              <div class="dash-available-line"><div class="finset-kpi-value" id="dash-saldo-val">$ 0,00</div><span id="dash-balance-deficit" hidden class="dash-balance-deficit">Déficit</span></div>
               <span class="finset-kpi-subtext" id="dash-conversion-val" hidden></span>
             </div>
 
@@ -508,11 +526,11 @@ export class DashboardModule extends BaseModule {
               <div class="finset-card-header">
                 <div class="finset-card-title-wrap">
                   <h3 class="finset-card-title">Top Categorías</h3>
-                  <span class="finset-card-subtitle" id="dash-categories-subtitle">Distribución de gastos</span>
+                  <span class="finset-card-subtitle" id="dash-categories-subtitle">Tocá una categoría para filtrar</span>
                 </div>
                 <div class="fintech-pill-switch" id="dash-categories-switch">
-                  <button class="fintech-pill-btn active" data-metric="gastos">% Gastos</button>
-                  <button class="fintech-pill-btn" data-metric="ingresos">% Ingresos</button>
+                  <button class="fintech-pill-btn active" data-metric="gastos">Gastos</button>
+                  <button class="fintech-pill-btn" data-metric="ingresos">Ingresos</button>
                 </div>
               </div>
 
@@ -529,6 +547,7 @@ export class DashboardModule extends BaseModule {
                   </div>
                 </div>
               </div>
+              <button type="button" id="dash-category-chart-toggle" class="dash-chart-toggle" aria-expanded="false">Ver gráfico</button>
             </div>
 
           </div>
@@ -542,7 +561,7 @@ export class DashboardModule extends BaseModule {
                 <div class="dh-drilldown-left" style="min-width:180px;">
                   <div class="dh-drilldown-badge badge-all" id="dash-mov-badge">
                     <span class="dh-badge-dot"></span>
-                    <span class="dh-badge-title" id="dash-mov-title">Todos los Movimientos</span>
+                    <span class="dh-badge-title" id="dash-mov-title">Movimientos</span>
                   </div>
                   <div class="dh-drilldown-summary" id="dash-mov-summary">—</div>
                 </div>
@@ -569,6 +588,7 @@ export class DashboardModule extends BaseModule {
                 </div>
               </div>
 
+              <div id="dash-manual-filter-chips" class="dash-manual-filter-chips" hidden></div>
               <!-- Lista de movimientos -->
               <div class="dh-drilldown-list dh-side-main" id="dash-mov-list" style="margin-top:12px; max-height:510px; overflow-y:auto; padding-right:4px;">
                 <!-- Rendered dynamically -->
@@ -704,6 +724,16 @@ export class DashboardModule extends BaseModule {
   // --- SECCIÓN 4: LISTENERS ---
 
   _bindListeners() {
+    const dismissGuide=()=>{this.#guideVisible=false;const guide=document.getElementById('dash-first-use-guide');if(guide)guide.hidden=true;};
+    document.getElementById('dash-guide-close')?.addEventListener('click',dismissGuide);
+    document.getElementById('dash-guide-ok')?.addEventListener('click',dismissGuide);
+    document.getElementById('dash-category-chart-toggle')?.addEventListener('click',event=>{
+      const button=event.currentTarget,card=document.getElementById('dash-widget-categories');
+      const open=button.getAttribute('aria-expanded')!=='true';
+      button.setAttribute('aria-expanded',String(open));button.textContent=open?'Ocultar gráfico':'Ver gráfico';
+      card?.classList.toggle('dash-category-chart-open',open);
+      if(open)requestAnimationFrame(()=>this.#categoriesDonutInstance?.resize());
+    });
     document.getElementById('dash-balance-info')?.addEventListener('click',()=>this.#openBalanceDetail());
     // Privacy Toggle (Eye button)
     let isPrivacyActive = false;
@@ -721,11 +751,13 @@ export class DashboardModule extends BaseModule {
         saldoValEl?.classList.add('privacy-masked');
         convValEl?.classList.add('privacy-masked');
         document.getElementById('dash-balance-info').disabled=true;
+        document.getElementById('dash-balance-deficit').hidden=true;
         event.currentTarget.setAttribute('aria-pressed','true');
       } else {
         saldoValEl?.classList.remove('privacy-masked');
         convValEl?.classList.remove('privacy-masked');
         document.getElementById('dash-balance-info').disabled=!this.#balanceDetail;
+        const deficit=document.getElementById('dash-balance-deficit');deficit.hidden=deficit.dataset.deficit!=='true';
         event.currentTarget.setAttribute('aria-pressed','false');
       }
     });
@@ -886,6 +918,22 @@ export class DashboardModule extends BaseModule {
     if(current?.cuenta===App.Store.cuenta && current.mes===App.Store.mes && current.data.accountTransferMode)openAccountTransfer(current.data.accountTransferMode);
   }
 
+  #showFirstUseGuide() {
+    const guide=document.getElementById('dash-first-use-guide');
+    const user=App.Auth?.user?.id;
+    if(!guide||!user)return;
+    if(!this.#mobileMedia.matches){guide.hidden=true;return;}
+    if(this.#guideUser!==user){
+      this.#guideUser=user;
+      try{
+        const key='fluxo-summary-first-use:'+user;
+        this.#guideVisible=!localStorage.getItem(key);
+        if(this.#guideVisible)localStorage.setItem(key,'1');
+      }catch{this.#guideVisible=true;}
+    }
+    guide.hidden=!this.#guideVisible;
+  }
+
   #openBalanceDetail() {
     const detail=this.#balanceDetail;
     if(!detail || detail.cuenta!==App.Store.cuenta || detail.mes!==App.Store.mes || detail.currency!==App.Store.globalCurrency || document.getElementById('btn-toggle-privacy')?.getAttribute('aria-pressed')==='true')return;
@@ -915,6 +963,7 @@ export class DashboardModule extends BaseModule {
 
   #mostrarKpiSkeletons() {
     this.#balanceDetail=null;
+    const deficit=document.getElementById('dash-balance-deficit');if(deficit)deficit.hidden=true;
     const info=document.getElementById('dash-balance-info');if(info)info.disabled=true;
     const previousTag = document.getElementById('dash-conversion-val');
     if (previousTag) {previousTag.textContent = '';previousTag.hidden=true;}
@@ -1587,7 +1636,7 @@ export class DashboardModule extends BaseModule {
     const centerValEl = document.getElementById('dash-donut-center-val');
     const centerLblEl = document.getElementById('dash-donut-center-label');
 
-    if (subEl) subEl.textContent = isIngresos ? 'Distribución de ingresos' : 'Distribución de gastos';
+    if (subEl) subEl.textContent = 'Tocá una categoría para filtrar';
     if (centerLblEl) centerLblEl.textContent = isIngresos ? 'Total Ingresos' : 'Total Gastos';
     const isTaxConsumo = (m) => {
       const d = (m.descripcion || '').toLowerCase();
@@ -1610,6 +1659,7 @@ export class DashboardModule extends BaseModule {
       pool = pool.filter(m => financialKind(m) === 'EXPENSE');
     }
     const totalMetric = pool.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
+    const chartToggle=document.getElementById('dash-category-chart-toggle');if(chartToggle)chartToggle.hidden=!pool.length||totalMetric<=0;
 
     if (centerValEl) {
       centerValEl.textContent = this.#formatChartMoney(this.#cross.apply(pool, movementDimensions).reduce((sum,m)=>sum+Math.abs(Number(m.importe||0)),0));
@@ -1662,6 +1712,7 @@ export class DashboardModule extends BaseModule {
               <span style="font-size:0.75rem;color:var(--texto-3);min-width:38px;text-align:right;">${cat.pct.toFixed(1)}%</span>
               <span style="font-size:0.82rem;font-weight:600;color:var(--texto);">${this.#formatChartMoney(cat.total)}</span>
             </div>
+            <div class="dash-category-share" aria-hidden="true"><span style="width:${Math.min(100,Math.max(0,cat.pct))}%;background:${color};"></span></div>
           </div>
         `;
       }).join('');
@@ -1859,11 +1910,11 @@ export class DashboardModule extends BaseModule {
     if (titleEl) {
       if (this.#movFilter === 'INGRESO') titleEl.textContent = 'Movimientos: Ingresos';
       else if (this.#movFilter === 'EGRESO') titleEl.textContent = 'Movimientos: Gastos';
-      else titleEl.textContent = 'Todos los Movimientos';
+      else titleEl.textContent = 'Movimientos';
     }
     if (summaryEl) {
       const countLabel = displayMovements.length === 1 ? '1 movimiento' : `${displayMovements.length} movimientos`;
-      summaryEl.textContent = `${countLabel} • Total: ${this.#formatChartMoney(totalFiltered)}`;
+      summaryEl.textContent = `${countLabel} · ${this.#formatChartMoney(totalFiltered)}`;
     }
 
     // Update active tab buttons
@@ -1877,6 +1928,17 @@ export class DashboardModule extends BaseModule {
       }
     });
 
+    const manualChips=document.getElementById('dash-manual-filter-chips');
+    if(manualChips){
+      manualChips.replaceChildren();
+      for(const [label,value,selector] of [['Categoría',this.#selectedMovCategoria,'dash-mov-cat-filter'],['Medio',this.#selectedMovMedio,'dash-mov-medio-filter']]){
+        if(!value||value==='ALL')continue;
+        const b=document.createElement('button');b.type='button';b.className='chart-filter-chip';b.textContent=label+': '+value+' ×';b.setAttribute('aria-label','Quitar filtro '+label);
+        b.addEventListener('click',()=>{const select=document.getElementById(selector);select.value='ALL';select.dispatchEvent(new Event('change',{bubbles:true}));});
+        manualChips.append(b);
+      }
+      manualChips.hidden=manualChips.children.length===0;
+    }
     if (displayMovements.length === 0) {
       listEl.innerHTML = `
         <div class="dh-empty-state" style="padding:32px 16px;">
@@ -1956,14 +2018,14 @@ export class DashboardModule extends BaseModule {
       const badgeConsolidado = isConsolidado ? `<span class="badge badge-tc" style="font-size:0.68rem; margin-left:4px;">${r.items_agrupados?.length || 0} reintegros</span>` : '';
       const badgePagoTC = isPago ? `<span class="badge" style="background:rgba(37,99,235,0.12); color:#2563eb; font-size:0.68rem; font-weight:600; padding:2px 7px; border-radius:6px; margin-left:4px;">💳 Flujo de Pago TC</span>` : '';
 
-      const badgeCuota = r.account_transfer_id ? '' : operationBadge(r);
+      const badgeCuota = r.account_transfer_id || (opts.preview && operationInfo(r).label==='Simple') ? '' : operationBadge(r);
       const iconMarkup = (opts.hideCatIcon && !isPago)
         ? `<div class="dh-item-dot" style="width:6px; height:6px; border-radius:50%; background:var(--texto-3); opacity:0.6; margin-right:10px; margin-left:4px; flex-shrink:0;"></div>`
         : `<div class="dh-item-icon ${iconClass}">
             ${isPago ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>` : getCategoryIconSvg(catName, r.tipo_mov)}
           </div>`;
 
-      const showCatBadge = !opts.hideCatBadge;
+      const showCatBadge = !opts.hideCatBadge && !opts.preview;
       const catColMarkup = showCatBadge
         ? `<div class="dh-col-cat">
             <span class="dh-cat-pill">${App.Utils.escapeHtml(catName)}</span>
@@ -1971,7 +2033,7 @@ export class DashboardModule extends BaseModule {
         : '';
 
       return `
-        <div class="dh-drill-row ${!showCatBadge ? 'no-cat' : ''} ${isConsolidado ? 'is-consolidated' : ''} ${isPago ? 'is-pago-tc' : ''}" data-id="${r.id_movimiento || r.id}">
+        <div class="dh-drill-row ${opts.preview ? 'dash-preview-row' : ''} ${!showCatBadge ? 'no-cat' : ''} ${isConsolidado ? 'is-consolidated' : ''} ${isPago ? 'is-pago-tc' : ''}" data-id="${r.id_movimiento || r.id}">
           <div class="dh-col-main">
             ${iconMarkup}
             <div class="dh-col-desc-wrap">
@@ -1981,7 +2043,7 @@ export class DashboardModule extends BaseModule {
                 ${badgePagoTC}
                 ${badgeCuota}
               </div>
-              <span class="dh-row-date">${fechaStr}${r.cardFx ? ` · ${App.Utils.formatearMonedaNativa(r.cardFx.original.importe, 'USD')} al oficial venta` : ''}</span>
+              <span class="dh-row-date">${fechaStr}${opts.preview ? ' · ' + App.Utils.escapeHtml(catName) : ''}${r.cardFx ? ` · ${App.Utils.formatearMonedaNativa(r.cardFx.original.importe, 'USD')} al oficial venta` : ''}</span>
             </div>
           </div>
           ${catColMarkup}
@@ -2190,8 +2252,23 @@ export class DashboardModule extends BaseModule {
       return;
     }
 
-    listEl.innerHTML = `<div class="dh-accordions-wrap" style="max-height:480px; overflow-y:auto; padding-right:4px;">${accordionsHtml}</div>`;
-    renderCategoryObjectives(listEl,this.#movData);
+    const mobile=this.#mobileMedia.matches;
+    const unfiltered=this.#movFilter==='ALL'&&!this.#cross.active&&!this.#movSearch.trim()&&(!this.#selectedMovCategoria||this.#selectedMovCategoria==='ALL')&&(!this.#selectedMovMedio||this.#selectedMovMedio==='ALL');
+    listEl.dataset.ledgerView=mobile&&unfiltered&&!this.#mobileLedgerExpanded?'recent':'grouped';
+    if(mobile && unfiltered && !this.#mobileLedgerExpanded){
+      const recent=[...displayMovements].sort((a,b)=>String(b.fecha?.value||b.fecha||'').localeCompare(String(a.fecha?.value||a.fecha||''))).slice(0,4);
+      listEl.innerHTML=`<div class="dash-recent-movements">${recent.map(row=>renderMovementRow(row,{preview:true})).join('')}</div><button type="button" class="dash-ledger-toggle" id="dash-ledger-toggle">${displayMovements.length>4?'Ver todos los '+displayMovements.length+' movimientos':'Ver por categoría'} <span aria-hidden="true">›</span></button>`;
+    }else{
+      listEl.innerHTML = `${mobile&&unfiltered?'<button type="button" class="dash-ledger-toggle dash-ledger-collapse" id="dash-ledger-toggle">Mostrar movimientos recientes</button>':''}<div class="dh-accordions-wrap" style="max-height:480px; overflow-y:auto; padding-right:4px;">${accordionsHtml}</div>`;
+      renderCategoryObjectives(listEl,this.#movData);
+    }
+    listEl.querySelector('#dash-ledger-toggle')?.addEventListener('click',()=>{
+      this.#mobileLedgerExpanded=!this.#mobileLedgerExpanded;
+      this.#renderMovimientos();
+      const anchor=document.getElementById('dash-widget-movimientos');
+      anchor?.scrollIntoView({block:'start',behavior:'instant'});
+      listEl.focus({preventScroll:true});
+    });
 
     // Accordion toggle click listener
     listEl.querySelectorAll('.fca-header').forEach(headerEl => {
