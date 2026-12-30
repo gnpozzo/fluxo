@@ -33,6 +33,8 @@ export function mountAnalyticsLayout(root, moduleId) {
   auxiliary.classList.add('ux-auxiliary-panels');
   if (!auxiliary.children.length) auxiliary.remove();
 
+  if (moduleId === 'tarjetas') return;
+
   const desktop = window.matchMedia('(min-width: 1201px)');
   const heightReference = moduleId === 'dashboard' ? categories : aside;
   const syncHeight = () => {

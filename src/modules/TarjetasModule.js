@@ -417,8 +417,9 @@ export class TarjetasModule extends BaseModule {
           </div>
 
           <!-- Lista de consumos interactiva -->
-          <div class="dh-drilldown-list dh-side-main" id="tc-consumos-list" style="margin-top:12px; max-height:510px; overflow-y:auto; padding-right:4px;">
-          </div>
+          <div class="dh-drilldown-list dh-side-main" id="tc-consumos-list" style="margin-top:12px;"></div>
+          <button id="tc-show-purchases" type="button" aria-controls="tc-consumos-list" aria-expanded="false"
+            class="btn btn-outline btn-sm tc-show-purchases" hidden></button>
         </div>
 
         <!-- Right (40%): Mis Tarjetas (Carrusel + 4 Tarjetas de Resumen FinSet) -->
@@ -1654,7 +1655,22 @@ export class TarjetasModule extends BaseModule {
     const listEl = document.getElementById('tc-consumos-list');
     if (!listEl) return;
 
-    if (!items || items.length === 0) {
+    const toggle = document.getElementById('tc-show-purchases');
+    const grouped = this.#cardListView === 'category';
+    const expandable = !grouped && items.length > 4;
+    const expanded = expandable && this.#showAllPurchases;
+    listEl.dataset.purchaseView = grouped ? 'grouped' : expanded ? 'expanded' : 'preview';
+    toggle.hidden = !expandable;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.innerHTML = (expanded ? 'Mostrar menos' : 'Mostrar más') + ' ' +
+      App.Icons.get(expanded ? 'chevronUp' : 'chevronDown', 'icon-sm');
+    toggle.onclick = expandable ? () => {
+      this.#showAllPurchases = !expanded;
+      this.#renderConsumosList(items);
+      listEl.scrollTop = 0;
+    } : null;
+
+    if (!items.length) {
       listEl.innerHTML = `
         <div style="text-align:center; padding:3rem 1.5rem; color:var(--texto-3); font-size:0.875rem;">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-bottom:8px; opacity:0.6;"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
@@ -1698,30 +1714,23 @@ export class TarjetasModule extends BaseModule {
         </div>
       `;
     };
-    const groups = new Map();
-    for (const row of items) {
-      const name = row.categoria_nombre || 'General';
-      if (!groups.has(name)) groups.set(name, []);
-      groups.get(name).push(row);
+    if (grouped) {
+      const groups = new Map();
+      for (const row of items) {
+        const name = row.categoria_nombre || 'General';
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(row);
+      }
+      listEl.innerHTML = [...groups].map(([name, rows]) => {
+        const totals = new Map();
+        for (const row of rows) totals.set(row.moneda || 'ARS', (totals.get(row.moneda || 'ARS') || 0) + Number(row.importe || 0));
+        const total = [...totals].map(([currency, value]) => App.Utils.formatearMonedaNativa(value, currency)).join(' · ');
+        return `<section class="tc-category-group"><h4 class="tc-category-heading"><span>${App.Utils.escapeHtml(name)} · ${rows.length}</span><span>${App.Utils.escapeHtml(total)}</span></h4><div class="dh-rows-list">${rows.map(renderRow).join('')}</div></section>`;
+      }).join('');
+    } else {
+      const visible = expanded ? items : items.slice(0, 4);
+      listEl.innerHTML = `<div class="tc-purchase-list">${visible.map(renderRow).join('')}</div>`;
     }
-    const grouped = [...groups].map(([name, rows]) => {
-      const totals = new Map();
-      for (const row of rows) totals.set(row.moneda || 'ARS', (totals.get(row.moneda || 'ARS') || 0) + Number(row.importe || 0));
-      const total = [...totals].map(([currency, value]) => App.Utils.formatearMonedaNativa(value, currency)).join(' · ');
-      return `<section class="tc-category-group"><h4 class="tc-category-heading"><span>${App.Utils.escapeHtml(name)} · ${rows.length}</span><span>${App.Utils.escapeHtml(total)}</span></h4><div class="dh-rows-list">${rows.map(renderRow).join('')}</div></section>`;
-    }).join('');
-
-    const expanded = this.#showAllPurchases;
-    const list = expanded ? items : items.slice(0, 4);
-    listEl.innerHTML = this.#cardListView === 'category' ? grouped :
-      `<div class="tc-purchase-list">${list.map(renderRow).join('')}</div>${items.length > 4
-        ? `<button id="tc-show-purchases" type="button" aria-expanded="${expanded}" class="btn btn-outline btn-sm tc-show-purchases">
-          ${expanded ? 'Mostrar menos' : 'Mostrar más'} ${App.Icons.get(expanded ? 'chevronUp' : 'chevronDown', 'icon-sm')}</button>` : ''}`;
-    listEl.querySelector('#tc-show-purchases')?.addEventListener('click', () => {
-      this.#showAllPurchases = !expanded;
-      this.#renderConsumosList(items);
-      listEl.querySelector('#tc-show-purchases')?.focus();
-    });
 
     // Row click listeners for detail modal
     listEl.querySelectorAll('.dh-drill-row').forEach(rowEl => {
@@ -1807,8 +1816,11 @@ export class TarjetasModule extends BaseModule {
     document.getElementById('tc-flow-next').disabled = !range || end >= range.hasta;
 
     const activeCard = this.#tarjetas.find(card => card.id_tarjeta === this.#selectedTcId);
-    document.getElementById('tc-moneyflow-sub').textContent =
-      `${App.Utils.formatearMes(start)} – ${App.Utils.formatearMes(end)} · ${activeCard?.nombre || 'Consolidado'}`;
+    const account = App.Store.cuentas.find(item => item.id_cuenta_principal === App.Store.cuenta);
+    document.getElementById('tc-moneyflow-sub').textContent = [
+      `${App.Utils.formatearMes(start)} – ${App.Utils.formatearMes(end)}`,
+      activeCard?.nombre || 'Consolidado', account?.nombre, currency
+    ].filter(Boolean).join(' · ');
 
     this.#evolucionChartInstance?.destroy();
     const ctx = canvas.getContext('2d');
@@ -1864,7 +1876,15 @@ export class TarjetasModule extends BaseModule {
     const sumEl = document.getElementById('tc-moneyflow-summary');
     if (sumEl && filtered.length > 0) {
       const sumTotal = totals.reduce((sum, value) => sum + (value ?? 0), 0);
-      sumEl.innerHTML = `<p class="planning-note">Los meses futuros muestran cuotas y recurrencias registradas.</p>
+      const monthsWithPurchases = new Set(pool.map(monthKey));
+      const emptyPastMonths = hasProjection
+        ? filtered.filter(row => row.mes < currentMes && !monthsWithPurchases.has(row.mes))
+          .map(row => App.Utils.formatearMes(row.mes))
+        : [];
+      const note = !hasProjection ? 'Historial y proyección pendientes de cargar.' :
+        emptyPastMonths.length ? `Sin consumos registrados en esta selección: ${emptyPastMonths.join(', ')}.` :
+          'Los meses posteriores muestran compromisos registrados.';
+      sumEl.innerHTML = `<p class="planning-note">${App.Utils.escapeHtml(note)}</p>
         <div class="finset-chart-summary-item">
           <span class="finset-chart-summary-label">Total del período</span>
           <span class="finset-chart-summary-val negativo">${format(sumTotal)}</span>

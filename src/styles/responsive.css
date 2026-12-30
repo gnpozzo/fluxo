@@ -818,7 +818,7 @@ body { font-family: var(--font-ui); }
   .main-wrapper:has(#vista-tarjetas.active) .app-header-center { justify-content: flex-start; }
   .main-wrapper:has(#vista-tarjetas.active) #account-select-ui { display: none !important; }
   #vista-tarjetas .finset-kpi-card { min-height: 114px; padding: 14px; }
-  #vista-tarjetas #tc-widget-consumos { max-height: 500px; }
+  #vista-tarjetas #tc-consumos-list:not([data-purchase-view="preview"]) { max-height: min(460px, 60vh) !important; }
   #vista-tarjetas .finset-kpi-header { margin-bottom: 8px; }
   #vista-tarjetas #tc-widget-moneyflow .tc-flow-canvas { height: 186px; }
   #vista-tarjetas #tc-widget-categories .fintech-donut-wrapper { height: 148px !important; }
@@ -847,6 +847,10 @@ body { font-family: var(--font-ui); }
 #vista-tarjetas #tc-consumos-search { width: 100% !important; }
 #vista-tarjetas #tc-purchase-filters, #vista-tarjetas .tc-show-purchases { border-radius: var(--r-full); }
 #vista-tarjetas .tc-show-purchases { width: 100%; margin-top: 8px; background: var(--fondo); }
+#vista-tarjetas #tc-consumos-list[data-purchase-view="preview"] {
+  overflow: visible !important;
+  scrollbar-gutter: auto;
+}
 #vista-tarjetas .tc-purchase-row.no-cat {
   grid-template-columns: minmax(0, 1fr) auto !important;
   grid-template-areas: "main amount" !important;

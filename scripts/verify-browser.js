@@ -471,6 +471,9 @@ try {
   consumos:data,rango:{desde:'2026-07',hasta:'2027-03'}
  });},[...tcData.consumos,futureTC,{...futureTC,id_consumo_tarjeta:'PAST-SEP',fecha:'2026-09-05',importe:80}]);
  assert.deepEqual((await readChart('tc-moneyflow-canvas')).datasets[0],[0,80,150,200,0,0]);
+ const missingMonths = await page.$eval('#tc-moneyflow-summary',el=>el.textContent);
+ assert.match(missingMonths,/Sin consumos registrados en esta selección: ago/);
+ assert.match(await page.$eval('#tc-moneyflow-sub',el=>el.textContent),/QA · ARS/);
  await click('#tc-flow-prev');
  assert.deepEqual((await readChart('tc-moneyflow-canvas')).datasets[0],[0,0,80,150,200,0]);
  await click('#tc-flow-next');
@@ -610,6 +613,28 @@ try {
  assert.equal(await page.$eval('#tc-consumos-list [data-id="VIVIENDA-OCT"] .dh-row-desc',el=>el.textContent),'Compra');
  assert.equal(await page.$eval('#tc-consumos-list [data-id="VIVIENDA-OCT"] .operation-badge',el=>el.textContent),'Última cuota');
  await click('#tc-consumos-list [data-id="VIVIENDA-OCT"]');await page.waitForSelector('#modal-tc-detail.modal-open');await click('#modal-tc-detail .modal-x');
+ await click('#tc-purchase-filters');
+ await click(cardFilter+' .dash-filter-reset');
+ await click(cardFilter+' .modal-confirm');
+ const longPurchases = Array.from({length:18}, (_,i)=>({...tcData.consumos[0], id_consumo_tarjeta:'QA-RECENT-'+i,
+   descripcion:'Consumo '+i+' con una descripción extensa para revisar el espacio de la fila',
+   fecha:'2026-10-'+String(i+1).padStart(2,'0')}));
+ await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);},{...tcData,consumos:longPurchases});
+ const purchasesView = () => page.$eval('#tc-consumos-list',list=>{
+  const toggle=document.getElementById('tc-show-purchases');
+  return { rows:[...list.querySelectorAll('.tc-purchase-row')].map(row=>row.dataset.id),
+   expanded:toggle.getAttribute('aria-expanded'), scroll:list.scrollHeight>list.clientHeight+1,
+   outerToggle:toggle.previousElementSibling===list };
+ });
+ assert.deepEqual(await purchasesView(), { rows:['QA-RECENT-17','QA-RECENT-16','QA-RECENT-15','QA-RECENT-14'],
+  expanded:'false',scroll:false,outerToggle:true });
+ await click('#tc-show-purchases');
+ const expandedPurchases = await purchasesView();
+ assert.equal(expandedPurchases.rows.length,18);
+ assert.equal(expandedPurchases.expanded,'true');
+ assert.equal(expandedPurchases.scroll,true);
+ await click('#tc-show-purchases');
+ assert.equal((await purchasesView()).scroll,false);
  await click('#tab-btn-cc');await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.cc.load();mod._render(data);},ccData);
  await click('#cc-consumos-list .dh-drill-row');await page.waitForSelector('.modal-open');await click('.modal-open .modal-x');
  await click('#tab-btn-ahorro');await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.ahorro.load();mod._render(data);},{...savings,transferencias:savings.transferencias.map(r=>({...r,id_ahorro:r.id_transferencia}))});
@@ -629,8 +654,8 @@ try {
   await click('#'+nav);await page.evaluate(async({name,data})=>{const mod=await App.Modules[name].load();mod._render(data);},{name,data});
   await page.waitForFunction(mainId=>{
    const main=document.getElementById(mainId),charts=main.parentElement.querySelector(mainId==='dash-widget-movimientos'?'#dash-widget-categories':'.ux-analytics-charts');
-   const expectedHeight = mainId === 'tc-widget-consumos' ? Math.min(500, charts.getBoundingClientRect().height) : charts.getBoundingClientRect().height;
-   return Math.abs(main.getBoundingClientRect().height-expectedHeight)<2;
+   if (mainId === 'tc-widget-consumos') return Math.abs(main.getBoundingClientRect().top - charts.getBoundingClientRect().top) < 2;
+   return Math.abs(main.getBoundingClientRect().height - charts.getBoundingClientRect().height) < 2;
   },{},mainId);
   const style=await page.$eval('#'+mainId,el=>{
    const a=el.getBoundingClientRect(),b=el.parentElement.querySelector(el.id==='dash-widget-movimientos'?'#dash-widget-categories':'.ux-analytics-charts').getBoundingClientRect();
