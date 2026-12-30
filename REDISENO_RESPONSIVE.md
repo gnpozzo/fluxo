@@ -29,3 +29,11 @@ Referencia: proyecto Stitch «Fintech UX/UI Benchmark». No se sustituye la apli
 - Resumen sin controles de simulación ni panel independiente de presupuestos: disponible y ahorro previsto; el botón de información abre el cálculo real del período. Objetivos dentro de Gastos (total y categorías); porcentaje del ingreso o monto fijo, con opción de repetir meses. No son restricciones ni gastos nuevos.
 - Ahorro del mes muestra un único objetivo, lo apartado y el avance usando el mismo cálculo de aportes que Resumen. Los saldos de alcancías son otro concepto, debajo.
 - Se retira de la interfaz el simulador financiero (incluidas comparaciones y transferencias hipotéticas). Se conserva únicamente Aumentos salariales, abierto directamente. No se eliminan escenarios ni registros guardados.
+
+### Etapa 4: transferencias entre cuentas (testing)
+
+- Desde Movimientos → **Transferir**: origen, destino, ARS/USD, importe, fecha del mes y concepto opcional. Se puede editar o eliminar desde cualquiera de las dos cuentas. No se ejecuta una operación bancaria.
+- Una transferencia se registra una sola vez: la vista del origen resta y la del destino suma. No altera ingresos, gastos, objetivos por categoría, ahorro, cuotas ni tarjetas; el saldo consolidado no cambia. El cálculo del disponible muestra el flujo de transferencias si existe.
+- Producción requiere aplicar la migración versionada de `account_transfers` antes de publicar. La tabla restringe acceso por propietario, referencias a dos cuentas propias activas y evita importes inválidos; las escrituras pasan por la transacción/idempotencia del router. No se aplicó la migración al proyecto compartido.
+- En Vercel Preview se usan registros locales de prueba aislados por usuario/pestaña (sessionStorage), sin escribir a Supabase. El formulario informa claramente este modo; al cerrar la pestaña se descartan las pruebas. No promover estos registros a producción. Después de obtener aprobación, aplicar la migración en un entorno de prueba separado y verificar RLS/CRUD reales antes de habilitar datos reales.
+- SQL validado con una instancia PostgreSQL aislada (PGlite, dos identidades sintéticas): alta, edición, eliminación, importe cero rechazado y destino/lectura/eliminación ajenos bloqueados. No sustituye la verificación final de la migración en el proyecto de despliegue.

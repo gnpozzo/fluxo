@@ -1,3 +1,4 @@
+import { readAccountTransferRows, transferPreview } from '../api_lib/account-transfers.js';
 import { monthlyCcCashHolds } from '../api_lib/cc-cash-holds.js';
 import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
 import { monthBounds } from '../shared/finance.js';
@@ -90,7 +91,7 @@ export default async function handler(req, res) {
     const pagosMap = logRows?.[0]?.contexto || {};
 
     movimientos.forEach(m => { m.pagado = !!pagosMap[m.id_movimiento]?.pagado; m.fecha_pago = pagosMap[m.id_movimiento]?.fecha_pago || null; m.is_pago_tc = financialKind(m) === 'CARD_PAYMENT'; m.financial_kind = financialKind(m); m.certainty = certainty(m); });
-    const kpisPorMoneda = { ARS: summarize(movimientos, 'ARS'), USD: summarize(movimientos, 'USD') };
+
     const monthKey = fechaInicio.slice(0, 7);
     const {data:profile, error:profileError} = await supabase.from('perfiles_usuario').select('preferencias').eq('id',userId).maybeSingle();
     if (profileError) throw profileError;
@@ -106,10 +107,13 @@ export default async function handler(req, res) {
     // Hasta fin de año en curso para proyecciones
     const endRange = monthBounds(rollingMonths(activeMesKey).at(-1))[1];
 
-    const [histMovs, ccHolds] = await Promise.all([
+    const [histMovs, ccHolds, transfers] = await Promise.all([
       readAll(()=>supabase.from('movimientos').select('*, categorias(nombre)').eq('id_cuenta_principal',resolvedCuenta).eq('user_id',userId).gte('fecha',startRange).lte('fecha',endRange).order('fecha').order('id_movimiento')),
-      monthlyCcCashHolds(supabase, userId, [resolvedCuenta], startRange, endRange, profile?.preferencias)
+      monthlyCcCashHolds(supabase, userId, [resolvedCuenta], startRange, endRange, profile?.preferencias),
+      readAccountTransferRows(supabase,userId,startRange,endRange,[resolvedCuenta])
     ]);
+    movimientos.push(...transfers.filter(t=>t.fecha>=fechaInicio && t.fecha<=fechaFin));
+    const kpisPorMoneda = { ARS: summarize(movimientos, 'ARS'), USD: summarize(movimientos, 'USD') };
     const ccHoldFor = (currency, month) => currency === 'ARS' ? ccHolds.get(`${resolvedCuenta}:${month}`) : 0;
     for (const currency of ['ARS','USD']) {
       const goal = effectiveSavingsTarget(profile?.preferencias?.financial_plans?.[`${resolvedCuenta}:${currency}:${monthKey}`]);
@@ -127,6 +131,7 @@ export default async function handler(req, res) {
       m.is_pago_tc = m.id_categoria === 'CAT_PAGO_TC' || m.descripcion?.toLowerCase().startsWith('pago resumen:');
     });
 
+    histMovs.push(...transfers);
     const months = rollingMonths(startRange.slice(0, 7), 23);
     const evolucionPorMoneda = { ARS: evolution(histMovs, months, 'ARS'), USD: evolution(histMovs, months, 'USD') };
     for(const currency of ['ARS','USD']) for(const item of evolucionPorMoneda[currency]) {
@@ -135,6 +140,7 @@ export default async function handler(req, res) {
     const evolucionMensual = evolucionPorMoneda.ARS;
     return res.status(200).json({
       success: true,
+      accountTransferMode: transferPreview() ? 'testing' : transfers.unavailable ? null : 'live',
       kpis: { ...kpisPorMoneda.ARS, egresos: -kpisPorMoneda.ARS.egresos },
       monedaKpis: 'ARS',
       kpisPorMoneda,

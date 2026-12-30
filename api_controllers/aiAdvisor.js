@@ -1,3 +1,4 @@
+import { readAccountTransferRows } from '../api_lib/account-transfers.js';
 import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
 import { summarize, savingAvailability, financialKind } from '../shared/financial-model.js';
 import { readAll } from '../api_lib/read-all.js';
@@ -116,6 +117,7 @@ export default async function handler(req, res) {
             .lte('fecha', end).order('fecha').order('id_movimiento'));
 
           await normalizeFinancialAmounts(supabase,movs,userId);
+          movs.push(...await readAccountTransferRows(supabase,userId,start,end,[financialContext.cuentaId]));
           movs=movs.filter(m=>(m.moneda || 'ARS')===financialContext.monedaDeCalculo);
           if (movs) {
             movs.filter(mov => ['INCOME', 'EXPENSE'].includes(financialKind(mov))).forEach(mov => {
@@ -175,7 +177,7 @@ export default async function handler(req, res) {
           const pagosMap = logRows?.[0]?.contexto || {};
           const metrics = summarize((movs || []).map(m => ({ ...m, pagado: !!pagosMap[m.id_movimiento]?.pagado })), financialContext.monedaDeCalculo);
           const availability=savingAvailability(metrics,perfil?.preferencias?.financial_plans?.[`${financialContext.cuentaId}:${financialContext.monedaDeCalculo}:${mes}`]?.reserve);
-          Object.assign(financialContext, availability, { ingresosMes: metrics.ingresos, egresosMes: metrics.egresos, egresosSaldados: metrics.egresosSaldados, egresosPendientes: metrics.egresosPendientes, margenAhorroReal: availability.disponible, reservasMes: metrics.reservas, retirosMes: metrics.retiros });
+          Object.assign(financialContext, availability, { ingresosMes: metrics.ingresos, egresosMes: metrics.egresos, egresosSaldados: metrics.egresosSaldados, egresosPendientes: metrics.egresosPendientes, margenAhorroReal: availability.disponible, reservasMes: metrics.reservas, retirosMes: metrics.retiros, transferenciasRecibidas:metrics.transferenciasEntrantes, transferenciasEnviadas:metrics.transferenciasSalientes });
           // Deuda de tarjetas
           const { data: tcConsumos } = await supabase
             .from('consumos_tc')

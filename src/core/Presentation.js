@@ -89,6 +89,10 @@ export function enhanceView(root, moduleId) {
       create.addEventListener('click', () => App.Modules.movimientos.abrirAlta('EGRESO'));
       movements.querySelector('.finset-card-header').classList.add('ux-summary-mov-header');
       movements.querySelector('.finset-card-header').append(create);
+      const transfer=document.createElement('button');
+      transfer.id='dash-account-transfer';transfer.type='button';transfer.className='btn btn-outline btn-sm';transfer.textContent='Transferir';transfer.hidden=App.Store.cuentas.filter(a=>a.activa!==false).length<2;transfer.disabled=true;
+      transfer.addEventListener('click',()=>App.Modules.dashboard.abrirTransferencia());
+      movements.querySelector('.finset-card-header').append(transfer);
     }
   }
   filters(root, ['dash-mov-cat-filter', 'dash-mov-medio-filter']);

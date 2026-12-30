@@ -1,3 +1,4 @@
+import accountTransfers from '../api_controllers/accountTransfers.js';
 import { salaryCalculatorBase } from '../api_controllers/salaryCalculatorBase.js';
 import getFinancialPlan from '../api_controllers/getFinancialPlan.js';
 import admin_confirmPlannedExpense from '../api_controllers/admin_confirmPlannedExpense.js';
@@ -65,6 +66,9 @@ async function dispatch(req, res) {
     const endpoint = req.query?.endpoint || req.url.split('?')[0].split('/').pop();
     
     switch(endpoint) {
+      case 'createAccountTransfer':
+      case 'updateAccountTransfer':
+      case 'deleteAccountTransfer': return await accountTransfers(req,res);
       case 'getSalaryCalculatorBase': return await salaryCalculatorBase(req,res);
       case 'admin_saveSalaryCalculatorBase': return await salaryCalculatorBase(req,res,true);
       case 'getFinancialPlan': return await getFinancialPlan(req,res);

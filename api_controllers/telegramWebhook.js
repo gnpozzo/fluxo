@@ -1,4 +1,6 @@
-import { financialKind, evolution, rollingMonths } from '../shared/financial-model.js';
+import { monthBounds } from '../shared/finance.js';
+import { readAccountTransferRows } from '../api_lib/account-transfers.js';
+import { financialKind, evolution, rollingMonths, summarize } from '../shared/financial-model.js';
 import { readAll } from '../api_lib/read-all.js';
 import { botContext, botWrite, scopedBotClient } from '../api_lib/bot-context.js';
 import { getPool } from '../api_lib/transaction.js';
@@ -1259,24 +1261,13 @@ IMPORTANTE: Devuelve únicamente un objeto JSON válido, sin Markdown (no uses b
         const nextY = m === 12 ? y + 1 : y;
         const nextMonthStr = `${nextY}-${String(nextM).padStart(2, '0')}`;
         
-        const { data: movs, error } = await supabase
-          .from('movimientos')
-          .select('importe, tipo_mov, descripcion, fecha, categorias(nombre)')
-          .eq('id_cuenta_principal', accountId)
-          .gte('fecha', `${month}-01`)
-          .lt('fecha', `${nextMonthStr}-01`);
-          
-        if (error) throw error;
-        
-        const totalIngresos = (movs || []).filter(m => m.tipo_mov === 'INGRESO').reduce((acc, m) => acc + Math.abs(Number(m.importe)), 0);
-        const totalEgresos = (movs || []).filter(m => m.tipo_mov === 'EGRESO').reduce((acc, m) => acc + Math.abs(Number(m.importe)), 0);
-        
+        if (!cuentas.some(c=>c.id_cuenta_principal===accountId)) throw new Error('Ámbito no disponible');
+        const movs=await readAll(()=>supabase.from('movimientos').select('*, categorias(nombre)').eq('id_cuenta_principal',accountId).gte('fecha',month+'-01').lt('fecha',nextMonthStr+'-01').order('fecha').order('id_movimiento'));
+        movs.push(...await readAccountTransferRows(supabase,req.user.id,month+'-01',monthBounds(month)[1],[accountId]));
         fetchedDataContext = `Datos reales de la base de datos para el mes ${month}:
 - Cuenta consultada: ${cuentas.find(c => c.id_cuenta_principal === accountId)?.nombre || 'Principal'}
-- Total Ingresos: $${totalIngresos}
-- Total Egresos: $${totalEgresos}
-- Balance Neto: $${totalIngresos - totalEgresos}
-- Listado de movimientos del mes: ${JSON.stringify((movs || []).map(m => ({ fecha: m.fecha, desc: m.descripcion, monto: m.importe, tipo: m.tipo_mov, cat: m.categorias?.nombre })))}`;
+- Totales por moneda (resultado incluye transferencias entre cuentas, ingresos y gastos no): ${JSON.stringify({ARS:summarize(movs,'ARS'),USD:summarize(movs,'USD')})}
+- Listado de movimientos del mes: ${JSON.stringify(movs.map(m => ({fecha:m.fecha,desc:m.descripcion,monto:m.importe,moneda:m.moneda||'ARS',tipo:financialKind(m),cat:m.categoria_nombre||m.categorias?.nombre}))) }`;
         
       } else if (intent === 'gastos_categoria') {
         const month = payload.mes || todayStr.substring(0, 7);
@@ -1369,6 +1360,7 @@ ${JSON.stringify((movs || []).map(m => ({ fecha: m.fecha, desc: m.descripcion, m
         const accountId=payload.idCuenta || cuentas.find(c=>c.es_predeterminada)?.id_cuenta_principal || cuentas[0]?.id_cuenta_principal;
         if(!cuentas.some(c=>c.id_cuenta_principal===accountId)) throw new Error('Ámbito no disponible');
         const movs=await readAll(()=>supabase.from('movimientos').select('*').eq('id_cuenta_principal',accountId).gte('fecha',currentMonthStr+'-01').lt('fecha',rollingMonths(currentMonthStr,13).at(-1)+'-01').order('fecha').order('id_movimiento'));
+        movs.push(...await readAccountTransferRows(supabase,req.user.id,currentMonthStr+'-01',monthBounds(months.at(-1))[1],[accountId]));
         fetchedDataContext='Proyección de ingresos y consumos registrados, sin duplicar pagos de tarjetas ni considerar transferencias como ingresos. Recurrentes futuros son estimaciones; faltan gastos variables no presupuestados. No equivale a saldo bancario. ARS: '+JSON.stringify(evolution(movs,months,'ARS'))+' USD: '+JSON.stringify(evolution(movs,months,'USD'));
       } else if (intent === 'inversiones') {
         const accountId = payload.idCuenta || cuentas.find(c => c.es_predeterminada)?.id_cuenta_principal || cuentas[0]?.id_cuenta_principal;

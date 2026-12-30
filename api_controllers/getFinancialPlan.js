@@ -1,3 +1,4 @@
+import { readAccountTransferRows } from '../api_lib/account-transfers.js';
 import { monthlyCcCashHolds } from '../api_lib/cc-cash-holds.js';
 import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
 import { scenarioItems, virtualExpenses } from '../api_lib/financial-plans.js';
@@ -28,14 +29,16 @@ export default async function handler(req,res) {
     const plans=preferences[body.actualSavings===true?'financial_plans':'virtual_financial_plans'] || {};
     const accountIds = selected.map(a=>a.id_cuenta_principal);
     const first = mes+'-01', last = monthBounds(months.at(-1))[1];
-    const [storedRows, ccHolds] = await Promise.all([
+    const [storedRows, ccHolds, transfers] = await Promise.all([
       readAll(()=>db.from('movimientos').select('*, categorias(nombre)').eq('user_id',userId).in('id_cuenta_principal',accountIds).gte('fecha',first).lte('fecha',last).order('fecha').order('id_movimiento')),
-      moneda === 'ARS' ? monthlyCcCashHolds(db,userId,accountIds,first,last,preferences) : new Map()
+      moneda === 'ARS' ? monthlyCcCashHolds(db,userId,accountIds,first,last,preferences) : new Map(),
+      readAccountTransferRows(db,userId,first,last,accountIds)
     ]);
     const rows=storedRows.map(row=>({...row}));
     await normalizeFinancialAmounts(db,rows,userId);
     const state=logs?.[0]?.contexto || {};
     rows.forEach(r=>{r.pagado=!!state[r.id_movimiento]?.pagado;});
+    rows.push(...transfers);
     const byAccount=selected.map(account=>({...account,plans:Object.fromEntries(Object.entries(plans).filter(([key])=>key.startsWith(`${account.id_cuenta_principal}:${moneda}:`)).map(([key,value])=>[key.slice(-7),value])),months:months.map(month=>{
       const stored=plans[`${account.id_cuenta_principal}:${moneda}:${month}`] || {};
       const plan={...stored,scenarios:scenarioItems(stored)};

@@ -1,3 +1,4 @@
+import { includeTestingTransfers, openAccountTransfer } from '../core/AccountTransfers.js';
 import { cardMonthSummary, assessCardLimit } from '../../shared/card-month.js';
 import { mountSpendingLimits, renderCategoryObjectives } from '../core/SpendingLimits.js';
 import { readSetting, saveSetting } from '../core/FinancialSettings.js';
@@ -279,13 +280,17 @@ export class DashboardModule extends BaseModule {
     this.#cross.status(document.getElementById(this.vistaId));
     if (!data?.success) return;
 
+    const originalData=data;
+    data=includeTestingTransfers(data);
+    const transferButton=document.getElementById('dash-account-transfer');
+    if(transferButton){transferButton.hidden=!data.accountTransferMode||App.Store.cuentas.filter(a=>a.activa!==false).length<2;transferButton.disabled=!data.accountTransferMode;}
     const currency = App.Store.globalCurrency || 'ARS';
     const format=value=>App.Utils.formatearMonedaNativa(value,currency);
     const quote = App.Store.officialQuote;
     const view = dashboardCurrencyView(data, currency, quote?.rate);
     const kpis = { ...view.kpis, egresos: -view.kpis.egresos };
     mountSpendingLimits(document.getElementById(this.vistaId), view.rows, view.usdCardTotal>0 && view.convertedCount===0);
-    this.#lastRender = { cuenta: App.Store.cuenta, mes: App.Store.mes, data };
+    this.#lastRender = { cuenta: App.Store.cuenta, mes: App.Store.mes, data:originalData };
 
     const saldoValEl = document.getElementById('dash-saldo-val');
     const convValEl = document.getElementById('dash-conversion-val');
@@ -876,6 +881,11 @@ export class DashboardModule extends BaseModule {
     return { fechaInicio, fechaFin };
   }
 
+  abrirTransferencia() {
+    const current=this.#lastRender;
+    if(current?.cuenta===App.Store.cuenta && current.mes===App.Store.mes && current.data.accountTransferMode)openAccountTransfer(current.data.accountTransferMode);
+  }
+
   #openBalanceDetail() {
     const detail=this.#balanceDetail;
     if(!detail || detail.cuenta!==App.Store.cuenta || detail.mes!==App.Store.mes || detail.currency!==App.Store.globalCurrency || document.getElementById('btn-toggle-privacy')?.getAttribute('aria-pressed')==='true')return;
@@ -884,6 +894,8 @@ export class DashboardModule extends BaseModule {
     const lines=[
       ['Ingresos',kpis.ingresos],
       ['Gastos',kpis.egresos],
+      ...(kpis.transferenciasEntrantes?[['Transferencias recibidas',kpis.transferenciasEntrantes]]:[]),
+      ...(kpis.transferenciasSalientes?[['Transferencias enviadas',-kpis.transferenciasSalientes]]:[]),
       ['Ahorro neto ya apartado',-projection.netSaved],
       ['Ahorro que falta apartar',-projection.remaining],
       ['Reintegros pendientes de cobro',-projection.pendingRefunds],
@@ -1944,7 +1956,7 @@ export class DashboardModule extends BaseModule {
       const badgeConsolidado = isConsolidado ? `<span class="badge badge-tc" style="font-size:0.68rem; margin-left:4px;">${r.items_agrupados?.length || 0} reintegros</span>` : '';
       const badgePagoTC = isPago ? `<span class="badge" style="background:rgba(37,99,235,0.12); color:#2563eb; font-size:0.68rem; font-weight:600; padding:2px 7px; border-radius:6px; margin-left:4px;">💳 Flujo de Pago TC</span>` : '';
 
-      const badgeCuota = operationBadge(r);
+      const badgeCuota = r.account_transfer_id ? '' : operationBadge(r);
       const iconMarkup = (opts.hideCatIcon && !isPago)
         ? `<div class="dh-item-dot" style="width:6px; height:6px; border-radius:50%; background:var(--texto-3); opacity:0.6; margin-right:10px; margin-left:4px; flex-shrink:0;"></div>`
         : `<div class="dh-item-icon ${iconClass}">
@@ -1975,7 +1987,7 @@ export class DashboardModule extends BaseModule {
           ${catColMarkup}
           <div class="dh-col-medio">
             ${medio}
-            ${paymentStatus(r)}
+            ${r.account_transfer_id?'':paymentStatus(r)}
           </div>
           <div class="dh-col-amount ${valClass}">
             ${sign} ${this.#formatChartMoney(r.importe)}
@@ -1987,7 +1999,8 @@ export class DashboardModule extends BaseModule {
     // Separate into Ingresos and Egresos
     const ingresos = displayMovements.filter(m => financialKind(m) === 'INCOME');
     const egresos = displayMovements.filter(m => financialKind(m) === 'EXPENSE');
-    const transfers = displayMovements.filter(m => !['INCOME','EXPENSE'].includes(financialKind(m)));
+    const internalTransfers=displayMovements.filter(m=>m.account_transfer_id);
+    const transfers = displayMovements.filter(m => !m.account_transfer_id && !['INCOME','EXPENSE'].includes(financialKind(m)));
 
     // Group Egresos by category
     const catGroups = {};
@@ -2161,6 +2174,7 @@ export class DashboardModule extends BaseModule {
       `;
     }
 
+    if(internalTransfers.length && this.#movFilter==='ALL') accordionsHtml+=`<details class="planning-transfers" open><summary>Transferencias entre cuentas · ${internalTransfers.length}</summary>${internalTransfers.map(r=>renderMovementRow(r)).join('')}</details>`;
     if (transfers.length && this.#movFilter === 'ALL') {
       accordionsHtml += `<details class="planning-transfers"><summary>Ahorro, inversión y pagos internos · ${transfers.length} registros</summary><p class="planning-note">No suman consumo ni ingresos ganados.</p>${transfers.map(r=>renderMovementRow(r)).join('')}</details>`;
     }
@@ -2219,6 +2233,7 @@ export class DashboardModule extends BaseModule {
   }
 
   #abrirModalDetalleMov(row) {
+    if(row.account_transfer_id){openAccountTransfer(this.#lastRender?.data.accountTransferMode,row.account_transfer);return;}
     const estimate = row.cardFx ? row.importe : null;
     if (row.cardFx) row = row.cardFx.original;
     // Caso especial: Reintegros TC consolidados
