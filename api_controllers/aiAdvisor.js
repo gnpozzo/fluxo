@@ -7,7 +7,7 @@ import { getSupabaseClient } from '../api_lib/supabase.js';
 import { geminiModels } from '../api_lib/gemini.js';
 import XLSX from 'xlsx';
 
-const TIMEOUT_MESSAGE = 'FluxoAI tardó demasiado en responder. Volvé a intentar con el mismo mensaje.';
+const TIMEOUT_MESSAGE = 'La respuesta tardó demasiado. Volvé a intentar con el mismo mensaje.';
 const UNAVAILABLE_MESSAGE = 'FluxoAI no pudo generar una respuesta en este momento. Volvé a intentar en unos instantes.';
 
 export default async function handler(req, res) {
@@ -409,21 +409,34 @@ FORMATO: Escribe con elegancia, precisión profesional en español y negritas de
       parts: userTextParts
     });
 
-    const body = JSON.stringify({ system_instruction: { parts: [{ text: systemPrompt }] }, contents });
+    const requestBody = { system_instruction: { parts: [{ text: systemPrompt }] }, contents };
+    const body = JSON.stringify({
+      ...requestBody,
+      generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'LOW' } }
+    });
 
     let replyText;
     let timedOut = false;
     for await (const model of geminiModels(apiKey, deadline)) {
       if (deadline.aborted) break;
-      const attempt = AbortSignal.any([deadline, AbortSignal.timeout(18_000)]);
+      const attempt = AbortSignal.any([deadline, AbortSignal.timeout(26_000)]);
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-        const response = await fetch(url, {
+        const send = payload => fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body,
+          body: payload,
           signal: attempt
         });
+        let response = await send(body);
+        if (response.status === 400) {
+          const detail = await response.json().catch(() => null);
+          if (/thinking/i.test(detail?.error?.message || '')) {
+            response = await send(JSON.stringify({
+              ...requestBody, generationConfig: { maxOutputTokens: 4096 }
+            }));
+          }
+        }
         if (!response.ok) {
           console.warn('[FluxoAI] El modelo respondió con un error', model, response.status);
           if (response.status === 401 || response.status === 403) break;

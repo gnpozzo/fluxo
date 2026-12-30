@@ -6,7 +6,7 @@ import { callGemini } from '../api_lib/gemini.js';
 test('salary questions reach Gemini when market data has no featured securities',async()=>{
   const oldFetch=globalThis.fetch,oldKey=process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY='test-key-not-a-credential';
-  let generated=0, catalogRequests=0, timeouts=0, prompt='';
+  let generated=0, catalogRequests=0, timeouts=0, rejectsThinking=false, prompt='';
   const attemptedModels = [];
   globalThis.fetch=async(url,options)=>{
     if(String(url).includes('dolarapi.com')) return Response.json([]);
@@ -19,6 +19,12 @@ test('salary questions reach Gemini when market data has no featured securities'
         throw new DOMException('Tiempo agotado', 'TimeoutError');
       }
       const payload = JSON.parse(options.body);
+      if (payload.system_instruction && !rejectsThinking) {
+        assert.equal(payload.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
+      }
+      if (rejectsThinking && payload.generationConfig?.thinkingConfig) {
+        return Response.json({error: {message: 'thinkingLevel is not supported'}}, {status:400});
+      }
       prompt = (payload.system_instruction || payload.systemInstruction).parts[0].text;
       return Response.json({candidates:[{content:{parts:[{text:'No tenés una fecha de aguinaldo registrada.'}]}}]});
     }
@@ -72,6 +78,12 @@ test('salary questions reach Gemini when market data has no featured securities'
     assert.equal(generated,6,'fallback is capped at three attempts per request');
 
     timeouts = 0;
+    rejectsThinking = true;
+    await advisor(request,res);
+    assert.equal(res.code,200,JSON.stringify(res.body));
+    assert.equal(generated,8,'unsupported thinking levels retry the same model with the default');
+    assert.equal(attemptedModels.at(-2),attemptedModels.at(-1));
+
     const reply = await callGemini(process.env.GEMINI_API_KEY, 'Devolvé un diagnóstico.', [
       { role: 'user', parts: [{ text: 'Aguinaldo' }] }
     ], 'application/json');
