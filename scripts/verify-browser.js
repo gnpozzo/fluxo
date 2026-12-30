@@ -462,8 +462,10 @@ try {
  await click('#tc-categories-legend [aria-label="Filtrar: Vivienda"]');
  assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][2],100);
  assert.ok(!(await page.$eval('#tc-consumos-list',el=>el.textContent)).includes('COMIDA-OCT'));
- await canvasClick('tc-categories-donut-canvas',1,0,'element',true);
- assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][2],150,'Ctrl donut adds another category');
+ await page.keyboard.down('Control');
+ await click('#tc-categories-legend [aria-label="Filtrar: Comida"]');
+ await page.keyboard.up('Control');
+ assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][2],150,'Ctrl adds another card category');
  await click('#vista-tarjetas .chart-filter-status button:last-child');
 
  const futureTC={...tcData.consumos[0],id_consumo_tarjeta:'FUTURE-NOV',descripcion:'VIVIENDA-NOV',fecha:'2026-11-05',importe:200};
@@ -480,13 +482,13 @@ try {
  await canvasClick('tc-moneyflow-canvas',3,0);
  assert.ok((await page.$eval('#tc-consumos-list',el=>el.textContent)).includes('VIVIENDA-NOV'));
  assert.ok(!(await page.$eval('#tc-consumos-list',el=>el.textContent)).includes('VIVIENDA-OCT'));
- assert.equal((await readChart('tc-categories-donut-canvas')).datasets[0][0],200,'future bar cascades to the same future detail in donut');
+ assert.match(await page.$eval('#tc-categories-legend [aria-label="Filtrar: Vivienda"] .category-breakdown-amount',el=>el.textContent),/200,00/);
  await click('#vista-tarjetas .chart-filter-status button:last-child');
  await click('#pill-usd');await page.waitForNetworkIdle();
  const usdTC={...tcData,consumos:[...tcData.consumos,{...futureTC,id_consumo_tarjeta:'USD-NATIVE',fecha:'2026-10-05',moneda:'USD',importe:25}]};
  await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);mod._renderProyecciones({consumos:data.consumos});},usdTC);
  assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][2],25,'USD forecast does not convert or sum pesos');
- assert.ok((await page.$eval('#tc-donut-center-val',el=>el.textContent)).includes('25,00'));
+ assert.match(await page.$eval('#tc-categories-legend .category-breakdown-amount',el=>el.textContent),/US\$\s*25,00/);
  await click('#pill-ars');await page.waitForNetworkIdle();
  await click('#tab-btn-cc');
  const ccData={success:true,kpis:{},consumos:tcData.consumos.map(m=>({...m,id_consumo_cc:m.id_movimiento,importe_total:m.importe,pagador:'YO',mi_parte:m.importe/2}))};
@@ -920,7 +922,7 @@ try {
  }
 
  // Dedicated handset fixture with six records, enough to exercise the four-row preview.
- const older=[1,2,3].map((n)=>({...manual,id_movimiento:'RESP-OLDER-'+n,fecha:'2026-10-01',importe:100*n,descripcion:'Movimiento anterior '+n}));
+ const older=['Servicios','Transporte','Salud'].map((category,i)=>({...manual,id_movimiento:'RESP-OLDER-'+i,fecha:'2026-10-01',importe:100*(i+1),descripcion:'Movimiento anterior '+i,categoria_nombre:category}));
  const phoneRows=[...richRows,...older];
  fixtures.getDashboardData={...richData,movimientos:phoneRows,movimientosHistoricos:phoneRows,kpis:{...richData.kpis,egresos:-588592.68,resultado:2451607.32},kpisPorMoneda:{ARS:{ingresos:3040200,egresos:588592.68,resultado:2451607.32},USD:{ingresos:0,egresos:0,resultado:0}}};
  await page.evaluate(()=>localStorage.removeItem('fluxo-summary-first-use:'+App.Auth.user.id));
@@ -949,10 +951,20 @@ try {
  assert.equal(await phone.$$eval('#dash-mov-list .dh-drill-row',nodes=>nodes.length),6);
  await phone.locator('#dash-ledger-toggle').click();
  await phone.waitForFunction(()=>document.querySelectorAll('.dash-recent-movements .dash-preview-row').length===4);
- await phone.locator('#dash-category-chart-toggle').click();
- assert.equal(await phone.$eval('#dash-category-chart-toggle',el=>el.getAttribute('aria-expanded')),'true');
- await phone.locator('#dash-category-chart-toggle').click();
- await phone.waitForFunction(()=>document.querySelector('#dash-category-chart-toggle').getAttribute('aria-expanded')==='false');
+ const verifyCategoryBreakdown=async (screen,id,total)=>{
+   const visibleRows=()=>screen.$$eval(id+' .category-breakdown-row',rows=>rows.filter(row=>row.getClientRects().length).length);
+   const toggle=id+' .category-breakdown-toggle';
+   assert.equal(await visibleRows(),4);
+   assert.equal(await screen.$$eval(id+' .category-breakdown-strip span',segments=>segments.length),5);
+   await screen.locator(toggle).click();
+   assert.equal(await visibleRows(),total);
+   assert.equal(await screen.$eval(toggle,el=>el.getAttribute('aria-expanded')),'true');
+   await screen.screenshot({path:`.audit.local/categories-${id.slice(1)}-${screen.viewport().width}.png`});
+   await screen.locator(toggle).click();
+   assert.equal(await visibleRows(),4);
+ };
+ assert.equal(await phone.$('#dash-categories-legend [aria-label="Filtrar: Sueldo"]'),null);
+ await verifyCategoryBreakdown(phone,'#dash-categories-legend',5);
  await phone.$eval('.main-content',el=>el.scrollTop=0);
  await phone.screenshot({path:'.audit.local/stitch-summary-mobile.png'});
  await phone.reload({waitUntil:'networkidle0'});
@@ -1006,7 +1018,7 @@ try {
    const today=App.Store.mes;
    const mod=await App.Modules.tarjetas.load();
    mod._render({...data,consumos:data.consumos.map(row=>({...row,fecha:today+row.fecha.slice(7)}))});
- },{...tcData,consumos:longPurchases.slice(0,6)});
+ },{...tcData,consumos:longPurchases.slice(0,6).map((row,i)=>({...row,categoria_nombre:['Vivienda','Comida','Salud','Servicios','Transporte','Compras'][i]}))});
  await phone.waitForSelector('.tc-strip-card[aria-pressed="true"] .tc-strip-mobile-name',{visible:true});
  assert.equal(await phone.$eval('#tc-card-strip',el=>getComputedStyle(el).display),'flex');
  assert.ok(await phone.$eval('#tc-card-kpi-tope',el=>el.getBoundingClientRect().height<90));
@@ -1016,10 +1028,14 @@ try {
  await phone.locator('#tc-show-purchases').click();
  assert.equal(await phone.$$eval('#tc-consumos-list .tc-purchase-row',nodes=>nodes.length),6);
  await verifyMobileFilters('#tc-purchase-filters','#modal-filtros-vista-tarjetas');
+ await verifyCategoryBreakdown(phone,'#tc-categories-legend',6);
  await phone.locator('#mobile-modules').click();
  await phone.waitForFunction(()=>!document.querySelector('#app-sidebar').inert);
  await phone.locator('#sidebar-close').click();
  await phone.close();
+ await page.setViewport({width:1440,height:960});
+ await page.evaluate(async data=>{const mod=await App.Modules.dashboard.load();mod._render(data);},fixtures.getDashboardData);
+ await verifyCategoryBreakdown(page,'#dash-categories-legend',5);
  await page.setViewport({width:390,height:844});await page.waitForNetworkIdle();
  await page.evaluate(()=>window.toggleAppTheme());
  assert.equal(await page.$eval('html',el=>el.dataset.theme),'dark');

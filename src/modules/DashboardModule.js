@@ -9,6 +9,7 @@ import { financialKind, rollingMonths } from '../../shared/financial-model.js';
 import { dashboardCurrencyView } from '../../shared/dashboard-currency.js';
 import { dashboardProjection } from '../../shared/dashboard-projection.js';
 import { chartFont } from '../core/DesignSystem.js';
+import { renderCategoryBreakdown } from '../core/CategoryBreakdown.js';
 import { operationInfo, operationBadge, paymentStatus, togglePayment } from '../core/OperationPresentation.js';
 import { ChartFilters, movementDimensions } from '../core/ChartFilters.js';
 'use strict';
@@ -34,8 +35,6 @@ export class DashboardModule extends BaseModule {
   #viewMode = 'detail'; // 'portfolio' | 'detail'
   #movSearch = '';
   #moneyFlowChartInstance = null;
-  #categoriesDonutInstance = null;
-  #donutMetric = 'gastos'; // 'gastos' | 'ingresos'
   #ahorroTotal = 0;
   #inversionesTotal = 0;
   #metaAhorro = null;
@@ -76,7 +75,6 @@ export class DashboardModule extends BaseModule {
     this.#desktopMedia.removeEventListener('change', this.#desktopChanged);
     this.#mobileMedia.removeEventListener('change',this.#mobileChanged);
     this.#moneyFlowChartInstance?.destroy();
-    this.#categoriesDonutInstance?.destroy();
     super.destruir();
   }
 
@@ -530,26 +528,8 @@ export class DashboardModule extends BaseModule {
                   <h3 class="finset-card-title">Top Categorías</h3>
                   <span class="finset-card-subtitle" id="dash-categories-subtitle">Tocá una categoría para filtrar</span>
                 </div>
-                <div class="fintech-pill-switch" id="dash-categories-switch">
-                  <button class="fintech-pill-btn active" data-metric="gastos">Gastos</button>
-                  <button class="fintech-pill-btn" data-metric="ingresos">Ingresos</button>
-                </div>
               </div>
-
-              <div class="finset-categories-side-wrap">
-                <!-- Left: Categories list with % and amount -->
-                <div class="fintech-legend-list" id="dash-categories-legend" style="margin-top:0;"></div>
-
-                <!-- Right: Donut Chart with central total -->
-                <div class="fintech-donut-wrapper" style="height:180px; margin:0;">
-                  <canvas id="dash-categories-donut-canvas"></canvas>
-                  <div class="fintech-donut-center" id="dash-categories-donut-center">
-                    <span class="fintech-donut-center-label" id="dash-donut-center-label">Total Gastos</span>
-                    <span class="fintech-donut-center-val" id="dash-donut-center-val" style="font-size:1.05rem;">$ 0,00</span>
-                  </div>
-                </div>
-              </div>
-              <button type="button" id="dash-category-chart-toggle" class="dash-chart-toggle" aria-expanded="false">Ver gráfico</button>
+              <div class="fintech-legend-list category-breakdown" id="dash-categories-legend"></div>
             </div>
 
           </div>
@@ -719,13 +699,6 @@ export class DashboardModule extends BaseModule {
     const dismissGuide=()=>{this.#guideVisible=false;const guide=document.getElementById('dash-first-use-guide');if(guide)guide.hidden=true;};
     document.getElementById('dash-guide-close')?.addEventListener('click',dismissGuide);
     document.getElementById('dash-guide-ok')?.addEventListener('click',dismissGuide);
-    document.getElementById('dash-category-chart-toggle')?.addEventListener('click',event=>{
-      const button=event.currentTarget,card=document.getElementById('dash-widget-categories');
-      const open=button.getAttribute('aria-expanded')!=='true';
-      button.setAttribute('aria-expanded',String(open));button.textContent=open?'Ocultar gráfico':'Ver gráfico';
-      card?.classList.toggle('dash-category-chart-open',open);
-      if(open)requestAnimationFrame(()=>this.#categoriesDonutInstance?.resize());
-    });
     document.getElementById('dash-balance-info')?.addEventListener('click',()=>this.#openBalanceDetail());
     // Privacy Toggle (Eye button)
     let isPrivacyActive = false;
@@ -787,16 +760,6 @@ export class DashboardModule extends BaseModule {
 
     // Tope TC widget modal
 
-
-    // Top Categories switch
-    document.getElementById('dash-categories-switch')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#dash-categories-switch .fintech-pill-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.#donutMetric = btn.dataset.metric;
-        this.#renderTopCategoriesWidget();
-      });
-    });
 
     document.getElementById('dash-mov-search')?.addEventListener('input', event => {
       this.#movSearch = event.target.value;
@@ -1517,132 +1480,21 @@ export class DashboardModule extends BaseModule {
   }
 
   #renderTopCategoriesWidget() {
-    const isIngresos = this.#donutMetric === 'ingresos';
-    const targetType = isIngresos ? 'INGRESO' : 'EGRESO';
-    const canvas = document.getElementById('dash-categories-donut-canvas');
-    const legendEl = document.getElementById('dash-categories-legend');
-    const subEl = document.getElementById('dash-categories-subtitle');
-    const centerValEl = document.getElementById('dash-donut-center-val');
-    const centerLblEl = document.getElementById('dash-donut-center-label');
+    const legend = document.getElementById('dash-categories-legend');
+    if (!legend) return;
 
-    if (subEl) subEl.textContent = 'Tocá una categoría para filtrar';
-    if (centerLblEl) centerLblEl.textContent = isIngresos ? 'Total Ingresos' : 'Total Gastos';
-    const isTaxConsumo = (m) => {
-      const d = (m.descripcion || '').toLowerCase();
-      return d.includes('impuesto de sellos') ||
-             d.includes('imp.sellos') ||
-             d.includes('iva rg') ||
-             d.includes('iibb') ||
-             d.includes('db.rg') ||
-             d.includes('percep-sant');
-    };
-    const isPagoTC = (m) => (
-      m.is_pago_tc ||
-      m.id_categoria === 'CAT_PAGO_TC' ||
-      (typeof m.descripcion === 'string' && m.descripcion.toLowerCase().startsWith('pago resumen:')) ||
-      (typeof m.categoria_nombre === 'string' && m.categoria_nombre.toLowerCase().includes('pago de tarjeta'))
-    );
-
-    let pool = this.#cross.apply(this.#cross.has('mes') ? this.#historyMovs : this.#movData, movementDimensions, ['categoria']).filter(m => financialKind(m) === (isIngresos?'INCOME':'EXPENSE'));
-    if (targetType === 'EGRESO') {
-      pool = pool.filter(m => financialKind(m) === 'EXPENSE');
+    const source = this.#cross.has('mes') ? this.#historyMovs : this.#movData;
+    const categories = new Map();
+    for (const movement of this.#cross.apply(source, movementDimensions, ['categoria'])) {
+      if (financialKind(movement) !== 'EXPENSE') continue;
+      const name = movement.categoria_nombre || 'General';
+      categories.set(name, (categories.get(name) || 0) + Math.abs(Number(movement.importe || 0)));
     }
-    const totalMetric = pool.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
-    const chartToggle=document.getElementById('dash-category-chart-toggle');if(chartToggle)chartToggle.hidden=!pool.length||totalMetric<=0;
-
-    if (centerValEl) {
-      centerValEl.textContent = this.#formatChartMoney(this.#cross.apply(pool, movementDimensions).reduce((sum,m)=>sum+Math.abs(Number(m.importe||0)),0));
-      if(this.#cross.active && centerLblEl) centerLblEl.textContent='Total filtrado';
-      centerValEl.className = 'fintech-donut-center-val';
-    }
-
-    if (!pool.length || totalMetric <= 0) {
-      this.#categoriesDonutInstance?.destroy();
-      if (legendEl) {
-        legendEl.innerHTML = `<div style="text-align:center;padding:24px;color:var(--texto-3);font-size:0.85rem;">No hay registros en este período</div>`;
-      }
-      return;
-    }
-
-    const catMap = {};
-    pool.forEach(m => {
-      const cat = m.categoria_nombre || (isIngresos ? 'Ingreso' : 'General');
-      const imp = Math.abs(Number(m.importe || 0));
-      if (!catMap[cat]) catMap[cat] = { total: 0, count: 0 };
-      catMap[cat].total += imp;
-      catMap[cat].count += 1;
+    renderCategoryBreakdown(legend, categories, {
+      formatMoney: amount => this.#formatChartMoney(amount),
+      empty: 'No hay gastos en este período',
+      filters: this.#cross
     });
-
-    const sortedCats = Object.entries(catMap)
-      .map(([name, d]) => ({
-        name,
-        total: d.total,
-        count: d.count,
-        pct: (d.total / totalMetric) * 100
-      }))
-      .sort((a, b) => b.total - a.total);
-
-    const palette = [
-      '#1D195D', '#2563EB', '#0EA5E9', '#10B981', '#8B5CF6',
-      '#F59E0B', '#EF4444', '#4F46E5', '#64748B'
-    ];
-
-    if (legendEl) {
-      const top5 = sortedCats;
-      legendEl.innerHTML = top5.map((cat, idx) => {
-        const color = palette[idx % palette.length];
-        return `
-          <div class="fintech-legend-item">
-            <div class="fintech-legend-left" title="${App.Utils.escapeHtml(cat.name)}">
-              <span class="fintech-legend-dot" style="background:${color};"></span>
-              <span style="color:var(--texto);">${App.Utils.escapeHtml(cat.name)}</span>
-            </div>
-            <div class="fintech-legend-right">
-              <span style="font-size:0.75rem;color:var(--texto-3);min-width:38px;text-align:right;">${cat.pct.toFixed(1)}%</span>
-              <span style="font-size:0.82rem;font-weight:600;color:var(--texto);">${this.#formatChartMoney(cat.total)}</span>
-            </div>
-            <div class="dash-category-share" aria-hidden="true"><span style="width:${Math.min(100,Math.max(0,cat.pct))}%;background:${color};"></span></div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    if (canvas) {
-      this.#categoriesDonutInstance?.destroy();
-      const ctx = canvas.getContext('2d');
-      this.#categoriesDonutInstance = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-          labels: sortedCats.map(c => c.name),
-          datasets: [{
-            data: sortedCats.map(c => Math.round(c.total)),
-            backgroundColor: sortedCats.map((_, i) => palette[i % palette.length]),
-            borderColor: '#ffffff',
-            borderWidth: 2,
-            hoverOffset: 5
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          cutout: '74%',
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              callbacks: {
-                label: (context) => {
-                  const val = context.parsed || 0;
-                  const pct = ((val / totalMetric) * 100).toFixed(1);
-                  return ` ${context.label}: ${this.#formatChartMoney(val)} (${pct}%)`;
-                }
-              }
-            }
-          }
-        }
-      });
-      this.#cross.chart(this.#categoriesDonutInstance, {dimension:'categoria', values:sortedCats.map(c=>c.name)});
-      this.#cross.legend(legendEl, sortedCats.map(c=>c.name), 'categoria');
-    }
   }
 
   // --- SECCIÓN 8C: MÓDULO UNIFICADO DE MOVIMIENTOS ---

@@ -446,7 +446,7 @@ body { font-family: var(--font-ui); }
 
 /* Resumen: mobile-first hierarchy from the approved first-use prototype.
    Use the actual ledger and existing navigation, not a static HTML replica. */
-.dash-first-use-guide,.dash-ledger-toggle,.dash-chart-toggle,.dash-category-share{display:none}
+.dash-first-use-guide,.dash-ledger-toggle{display:none}
 .dash-available-line{display:flex;justify-content:flex-end;align-items:baseline;gap:8px;flex-wrap:wrap}
 .dash-balance-deficit{display:inline-flex;padding:4px 9px;border-radius:999px;font-weight:700;font-size:11px;color:var(--rojo-text);background:var(--rojo-bg,var(--fondo));border:1px solid currentColor}
 #dash-widget-movimientos > .chart-filter-status{margin-top:8px}
@@ -506,14 +506,6 @@ body { font-family: var(--font-ui); }
   #vista-dashboard .dash-ledger-toggle .icon{width:14px;height:14px}
   #vista-dashboard .chart-filter-status{margin-top:6px}
   #vista-dashboard .chart-filter-status>span{display:none}
-  #vista-dashboard #dash-widget-categories .finset-categories-side-wrap{flex-direction:column;gap:6px}
-  #vista-dashboard #dash-categories-legend{max-height:none;overflow:visible;scrollbar-gutter:auto;display:grid;gap:7px}
-  #vista-dashboard #dash-categories-legend .fintech-legend-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 9px;padding:8px 3px}
-  #vista-dashboard .dash-category-share{grid-column:1/-1;display:block;height:6px;background:var(--borde);border-radius:8px;overflow:hidden}
-  #vista-dashboard .dash-category-share>span{display:block;height:100%;border-radius:8px;min-width:0}
-  #vista-dashboard #dash-categories-legend .fintech-legend-right{gap:6px}
-  #vista-dashboard #dash-widget-categories:not(.dash-category-chart-open) .fintech-donut-wrapper{display:none}
-  #vista-dashboard .dash-chart-toggle{display:block;align-self:center;min-height:40px;border:0;background:transparent;color:var(--primary);font-size:12px;font-weight:650;cursor:pointer}
   #vista-dashboard #dash-widget-moneyflow .finset-card-header{gap:8px}
   .main-wrapper:has(#vista-dashboard.active) .app-header #topbar-btn-nuevo{border-radius:10px!important}
 }
@@ -821,7 +813,6 @@ body { font-family: var(--font-ui); }
   #vista-tarjetas #tc-consumos-list:not([data-purchase-view="preview"]) { max-height: min(460px, 60vh) !important; }
   #vista-tarjetas .finset-kpi-header { margin-bottom: 8px; }
   #vista-tarjetas #tc-widget-moneyflow .tc-flow-canvas { height: 186px; }
-  #vista-tarjetas #tc-widget-categories .fintech-donut-wrapper { height: 148px !important; }
 }
 .tc-card-strip-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 12px; }
 #tc-active-card-count { color: var(--primary); font-weight: 600; }
@@ -908,6 +899,53 @@ html[data-theme="dark"] #app-sidebar .logo-light {
 @media (min-width: 1201px) {
   #vista-tarjetas .ux-analytics-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
 }
+
+.fintech-legend-list.category-breakdown {
+  display: grid;
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
+  gap: 2px;
+  padding: 0;
+}
+.category-breakdown-strip {
+  display: flex;
+  height: 12px;
+  gap: 3px;
+  margin: 2px 0 10px;
+  overflow: hidden;
+  border-radius: var(--r-full);
+}
+.category-breakdown-strip > span { flex-basis: 0; min-width: 0; }
+.fintech-legend-list.category-breakdown .category-breakdown-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 5px 8px;
+  padding: 7px 6px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  letter-spacing: normal;
+}
+.fintech-legend-list.category-breakdown .category-breakdown-row:is(:hover, .chart-filter-selected) { background: var(--primary-tint); }
+.category-breakdown-label { display: flex; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.category-breakdown-label .fintech-legend-dot { align-self: center; width: 9px; height: 9px; }
+.category-breakdown-percent { color: var(--texto-2); white-space: nowrap; }
+.category-breakdown-amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.category-breakdown-track {
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--primary) 10%, var(--superficie));
+}
+.category-breakdown-track > span { display: block; height: 100%; border-radius: inherit; }
+.fintech-legend-list.category-breakdown:not([data-expanded="true"]) .category-breakdown-extra { display: none; }
+.category-breakdown-toggle { justify-self: stretch; min-height: 44px; margin-top: 6px; border-radius: var(--r-full); }
+.category-breakdown-empty { margin: 0; padding: 14px 0; color: var(--texto-2); font-size: 13px; text-align: center; }
 
 @media (max-width: 767px) {
   .app-header #btn-header-gemini { display: none !important; }

@@ -4,6 +4,7 @@ import { readSetting, saveSetting } from '../core/FinancialSettings.js';
 import { cardMonthSummary, assessCardLimit, externalCardCharge } from '../../shared/card-month.js';
 import { cardProjection } from '../../shared/financial-model.js';
 import { chartFont } from '../core/DesignSystem.js';
+import { renderCategoryBreakdown } from '../core/CategoryBreakdown.js';
 import { operationInfo, operationBadge } from '../core/OperationPresentation.js';
 import { ChartFilters, monthKey } from '../core/ChartFilters.js';
 'use strict';
@@ -49,7 +50,6 @@ export class TarjetasModule extends BaseModule {
   #txListImportar = [];
   #lastStatementPayload = null;
   #savedViewPosition = null;
-  #chartInstance = null;
   #evolucionChartInstance = null;
   #projectionRows = null;
   #projectionContext = null;
@@ -57,7 +57,6 @@ export class TarjetasModule extends BaseModule {
   #currentView = 'mes';
   #flowOffset = 0;
   #projectionRange = null;
-  #catMetric = 'gastos';
   #cardListView = 'list';
   #cardOrder = 'recent';
   #cardCurrency = 'ALL';
@@ -90,8 +89,6 @@ export class TarjetasModule extends BaseModule {
   }
 
   destruir() {
-    this.#chartInstance?.destroy();
-    this.#chartInstance = null;
     this.#evolucionChartInstance?.destroy();
     this.#evolucionChartInstance = null;
     super.destruir();
@@ -348,23 +345,10 @@ export class TarjetasModule extends BaseModule {
           <div class="finset-card-header">
             <div class="finset-card-title-wrap">
               <h3 class="finset-card-title">Top Categorías</h3>
-              <span class="finset-card-subtitle" id="tc-categories-subtitle">Distribución de consumos</span>
-            </div>
-            <div class="fintech-pill-switch" id="tc-cat-switch">
-              <button class="fintech-pill-btn active" data-cat-view="gastos">% Consumos</button>
-              <button class="fintech-pill-btn" data-cat-view="tarjeta">Por Tarjeta</button>
+              <span class="finset-card-subtitle">Tocá una categoría para filtrar consumos</span>
             </div>
           </div>
-          <div class="finset-categories-side-wrap">
-            <div class="fintech-legend-list" id="tc-categories-legend" style="margin-top:0;"></div>
-            <div class="fintech-donut-wrapper" style="height:180px; margin:0;">
-              <canvas id="tc-categories-donut-canvas"></canvas>
-              <div class="fintech-donut-center" id="tc-categories-donut-center">
-                <span class="fintech-donut-center-label" id="tc-donut-center-label">Total Consumos</span>
-                <span class="fintech-donut-center-val" id="tc-donut-center-val" style="font-size:1.05rem;">$ 0,00</span>
-              </div>
-            </div>
-          </div>
+          <div class="fintech-legend-list category-breakdown" id="tc-categories-legend"></div>
         </div>
 
       </div>
@@ -1113,16 +1097,6 @@ export class TarjetasModule extends BaseModule {
         });
       }
 
-      // Categories switch (% Consumos vs Por Tarjeta)
-      document.getElementById('tc-cat-switch')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          document.querySelectorAll('#tc-cat-switch .fintech-pill-btn').forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          this.#catMetric = btn.dataset.catView || 'gastos';
-          this.#renderGraficos();
-        });
-      });
-
       document.getElementById('tc-edit-limit')?.addEventListener('click', () => {
         this.#abrirModalTopeTC();
       });
@@ -1565,7 +1539,7 @@ export class TarjetasModule extends BaseModule {
 
     this.#renderConsumosList(displayConsumos);
     this.#renderImpuestosAccordion(taxConsumos);
-    this.#renderGraficos();
+    this.#renderCategoryBreakdown();
     this.#renderMoneyFlowChart();
     this.#updateScorecardTotal();
 
@@ -1921,120 +1895,27 @@ export class TarjetasModule extends BaseModule {
     }
   }
 
-  #renderGraficos() {
-    const format=value=>App.Utils.formatearMonedaNativa(value,App.Store.globalCurrency||'ARS');
-    const canvas = document.getElementById('tc-categories-donut-canvas');
-    const legendEl = document.getElementById('tc-categories-legend');
-    const centerValEl = document.getElementById('tc-donut-center-val');
-    const centerLblEl = document.getElementById('tc-donut-center-label');
-    const subEl = document.getElementById('tc-categories-subtitle');
+  #renderCategoryBreakdown() {
+    const legend = document.getElementById('tc-categories-legend');
+    if (!legend) return;
 
-    const projectionActive=this.#cross.has('mes') && this.#projectionContext===[App.Store.cuenta,App.Store.mes].join(':') && this.#projectionRows;
-    const source=projectionActive?this.#projectionRows:this.#allConsumos;
-    let pool = this.#cross.apply(source, this.#chartDimensions(), [this.#catMetric === 'tarjeta' ? 'tarjeta' : 'categoria']).filter(c => !this.#isTaxConsumo(c) && (c.moneda||'ARS')===(App.Store.globalCurrency||'ARS'));
-    if (this.#selectedTcId) {
-      pool = pool.filter(c => c.id_tarjeta === this.#selectedTcId);
+    const currency = App.Store.globalCurrency || 'ARS';
+    const projectionActive = this.#cross.has('mes') &&
+      this.#projectionContext === [App.Store.cuenta, App.Store.mes].join(':') && this.#projectionRows;
+    const source = projectionActive ? this.#projectionRows : this.#allConsumos;
+    const categories = new Map();
+    for (const purchase of this.#cross.apply(source, this.#chartDimensions(), ['categoria'])) {
+      if (this.#isTaxConsumo(purchase) || (purchase.moneda || 'ARS') !== currency) continue;
+      if (this.#selectedTcId && purchase.id_tarjeta !== this.#selectedTcId) continue;
+      const name = purchase.categoria_nombre || 'General';
+      if (this.#selectedCategorias.size && !this.#selectedCategorias.has(name)) continue;
+      categories.set(name, (categories.get(name) || 0) + Number(purchase.importe || 0));
     }
-    if (this.#selectedCategorias.size > 0) {
-      pool = pool.filter(c => this.#selectedCategorias.has(c.categoria_nombre || 'General'));
-    }
-
-    const isByCard = this.#catMetric === 'tarjeta';
-    if (subEl) subEl.textContent = isByCard ? 'Distribución por tarjeta' : (this.#selectedCategorias.size > 0 ? `Distribución (${this.#selectedCategorias.size} seleccionadas)` : 'Categorías · consumos sin impuestos');
-    if (centerLblEl) centerLblEl.textContent = isByCard ? 'Por Tarjeta' : (this.#selectedCategorias.size > 0 ? 'Total Filtrado' : 'Total Consumos');
-
-    const totalMetric = pool.reduce((acc, c) => acc + Number(c.importe || 0), 0);
-    if (centerValEl) {
-      centerValEl.textContent = format(this.#cross.apply(pool,this.#chartDimensions()).reduce((sum,c)=>sum+Number(c.importe||0),0));
-      if(this.#cross.active && centerLblEl) centerLblEl.textContent='Total filtrado';
-    }
-
-    if (!pool.length || totalMetric <= 0) {
-      this.#chartInstance?.destroy();
-      if (legendEl) {
-        legendEl.innerHTML = `<div style="text-align:center;padding:24px;color:var(--texto-3);font-size:0.85rem;">No hay consumos registrados</div>`;
-      }
-      return;
-    }
-
-    const groupMap = {};
-    pool.forEach(c => {
-      const key = isByCard ? this.#chartDimensions().tarjeta(c) : (c.categoria_nombre || 'General');
-      const imp = Number(c.importe || 0);
-      if (!groupMap[key]) groupMap[key] = { total: 0, count: 0 };
-      groupMap[key].total += imp;
-      groupMap[key].count += 1;
+    renderCategoryBreakdown(legend, categories, {
+      formatMoney: amount => App.Utils.formatearMonedaNativa(amount, currency),
+      empty: 'No hay consumos registrados',
+      filters: this.#cross
     });
-
-    const sorted = Object.entries(groupMap)
-      .map(([name, d]) => ({
-        name,
-        total: d.total,
-        count: d.count,
-        pct: (d.total / totalMetric) * 100
-      }))
-      .sort((a, b) => b.total - a.total);
-
-    const palette = [
-      '#1D195D', '#2563EB', '#0EA5E9', '#10B981', '#8B5CF6',
-      '#F59E0B', '#EF4444', '#4F46E5', '#64748B'
-    ];
-
-    if (legendEl) {
-      const top5 = sorted;
-      legendEl.innerHTML = top5.map((item, idx) => {
-        const color = palette[idx % palette.length];
-        return `
-          <div class="fintech-legend-item">
-            <div class="fintech-legend-left" title="${App.Utils.escapeHtml(item.name)}">
-              <span class="fintech-legend-dot" style="background:${color};"></span>
-              <span style="color:var(--texto);">${App.Utils.escapeHtml(item.name)}</span>
-            </div>
-            <div class="fintech-legend-right">
-              <span style="font-size:0.75rem;color:var(--texto-3);min-width:38px;text-align:right;">${item.pct.toFixed(1)}%</span>
-              <span style="font-size:0.82rem;font-weight:600;color:var(--texto);">${format(item.total)}</span>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    if (canvas) {
-      this.#chartInstance?.destroy();
-      const ctx = canvas.getContext('2d');
-      this.#chartInstance = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-          labels: sorted.map(s => s.name),
-          datasets: [{
-            data: sorted.map(s => Math.round(s.total)),
-            backgroundColor: sorted.map((_, i) => palette[i % palette.length]),
-            borderColor: '#ffffff',
-            borderWidth: 2,
-            hoverOffset: 5
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          cutout: '74%',
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              callbacks: {
-                label: (context) => {
-                  const val = context.parsed || 0;
-                  const pct = ((val / totalMetric) * 100).toFixed(1);
-                  return ` ${context.label}: $ ${val.toLocaleString('es-AR')} (${pct}%)`;
-                }
-              }
-            }
-          }
-        }
-      });
-      this.#cross.chart(this.#chartInstance, {dimension:isByCard ? 'tarjeta' : 'categoria', values:sorted.map(c=>c.name)});
-      this.#cross.legend(legendEl, sorted.map(c=>c.name), isByCard ? 'tarjeta' : 'categoria');
-    }
   }
 
   #updateTopeKpi() {
