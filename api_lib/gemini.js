@@ -3,9 +3,34 @@ let cachedModels = null;
 let cacheExpiry = 0;
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hora de caché
 
-const LATEST_FLASH_MODEL = 'gemini-flash-latest';
+// The catalog describes capabilities but does not expose a release date or a price.
+function generation(name, model) {
+  return name.match(/^gemini-(\d+(?:\.\d+)*)(?:-|$)/i)?.[1]
+    || model.displayName?.match(/^gemini\s+(\d+(?:\.\d+)*)(?:\s|$)/i)?.[1]
+    || (/^[1-9]\d*\.\d+(?:\.\d+)*$/.test(model.version) ? model.version : '0');
+}
 
-async function getDynamicGeminiFlashModels(key, signal) {
+function orderGeminiModels(models) {
+  const candidates = models.flatMap(model => {
+    const name = (model.name || '').replace(/^models\//, '');
+    if (!/^gemini-[a-z0-9.-]+$/i.test(name) || !model.supportedGenerationMethods?.includes('generateContent')) return [];
+    if (/(?:^|-)(?:audio|tts|image|imagen|video|veo|omni|nano|live|realtime|embedding|transcribe|translate|robotics|decision|safety)(?:-|$)/i.test(name)) return [];
+    if (/\b(?:shut down|deprecated|decommissioned)\b/i.test(model.description || '')) return [];
+
+    const stable = !/(?:^|-)(?:preview|experimental|exp|latest)(?:-|$)/i.test(name);
+    const description = model.description || '';
+    const responsive = /high[- ]volume|low[- ]latency|everyday tasks/i.test(description) ? 2 :
+      /\b(?:fast|speed|efficiency|general.purpose)\b/i.test(description) ? 1 : 0;
+    return [{ name, stable, responsive, generation: generation(name, model) }];
+  });
+  candidates.sort((a, b) => Number(b.stable) - Number(a.stable)
+    || b.responsive - a.responsive
+    || b.generation.localeCompare(a.generation, 'en', { numeric: true })
+    || a.name.localeCompare(b.name, 'en', { numeric: true }));
+  return [...new Set(candidates.map(candidate => candidate.name))];
+}
+
+async function getDynamicGeminiModels(key, signal) {
   const now = Date.now();
   if (cachedModels?.length && now < cacheExpiry) return cachedModels;
 
@@ -16,6 +41,7 @@ async function getDynamicGeminiFlashModels(key, signal) {
     let pageToken;
     do {
       const url = new URL('https://generativelanguage.googleapis.com/v1beta/models');
+      url.searchParams.set('pageSize', '1000');
       if (pageToken) url.searchParams.set('pageToken', pageToken);
       const response = await fetch(url, {
         headers: { 'x-goog-api-key': key },
@@ -27,19 +53,8 @@ async function getDynamicGeminiFlashModels(key, signal) {
       pageToken = data.nextPageToken;
     } while (pageToken);
 
-    const version = name => name.match(/^gemini-([\d.]+)/i)[1];
-    const flashModels = models
-      .filter(model => model.supportedGenerationMethods?.includes('generateContent'))
-      .map(model => (model.name || '').replace(/^models\//, ''))
-      .filter(name => /^gemini-\d+(?:\.\d+)*-flash(?:-|$)/i.test(name) &&
-        !/tts|audio|image|embedding|realtime|live|robotics/i.test(name))
-      .sort((a, b) => version(b).localeCompare(version(a), 'en', { numeric: true }) ||
-        a.localeCompare(b, 'en', { numeric: true }));
-
-    if (flashModels.length) {
-      cachedModels = [...new Set(flashModels)];
-      cacheExpiry = now + CACHE_TTL_MS;
-    }
+    cachedModels = orderGeminiModels(models);
+    cacheExpiry = now + CACHE_TTL_MS;
   } catch (error) {
     console.warn('[Gemini Discovery] Error al consultar el catálogo:', error.message);
   }
@@ -48,15 +63,13 @@ async function getDynamicGeminiFlashModels(key, signal) {
 }
 
 export async function* geminiModels(key, signal) {
-  yield LATEST_FLASH_MODEL;
+  const models = await getDynamicGeminiModels(key, signal);
   if (signal?.aborted) return;
-  const alternatives = await getDynamicGeminiFlashModels(key, signal);
-  yield* alternatives.slice(0, 2);
+  yield* models.slice(0, 3);
 }
 
 /**
- * Ejecuta la llamada a Gemini utilizando automáticamente el modelo Flash más reciente
- * disponible de forma dinámica, con reintentos y fallback seguro.
+ * Genera una respuesta con los modelos de uso general elegidos desde el catálogo.
  */
 export async function callGemini(key, systemInstruction, history, responseMimeType = null, timeoutMs = 9000) {
   const cleanHistory = (history || []).filter(h => h.role === 'user' || h.role === 'model');

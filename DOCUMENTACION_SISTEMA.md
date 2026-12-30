@@ -134,7 +134,7 @@ Vercel compila el frontend con Vite y aloja las serverless functions.
     1. Parseo automático e inteligente de resúmenes de tarjetas de crédito en PDF y Excel (`api_controllers/parseStatement.js`).
     2. Asesor financiero cuantitativo en el chat y en Telegram (`api_controllers/aiAdvisor.js`).
     3. Normalización y categorización semántica de gastos recurrentes.
-- Gemini usa el alias oficial `gemini-flash-latest`. Si falla, consulta el catálogo de Google y prueba hasta dos modelos Flash compatibles.
+- Fluxo consulta el catálogo de Gemini. Entre los modelos compatibles con `generateContent`, prioriza versiones estables y de uso general con menor latencia estimada según su descripción. Usa la generación como desempate cuando está disponible y prueba hasta tres candidatos.
 
 ### E. Telegram Bot (FluxoBot)
 - **`TELEGRAM_BOT_TOKEN`**: Token generado mediante `@BotFather` en Telegram al crear el bot.

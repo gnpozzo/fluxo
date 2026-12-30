@@ -24,10 +24,19 @@ test('salary questions reach Gemini when market data has no featured securities'
     }
     if (new URL(url).pathname === '/v1beta/models') {
       catalogRequests++;
-      const model = name => ({name: 'models/' + name, supportedGenerationMethods: ['generateContent']});
+      const model = (name, description = '', supportedGenerationMethods = ['generateContent']) =>
+        ({name: 'models/' + name, description, supportedGenerationMethods});
       return new URL(url).searchParams.has('pageToken')
-        ? Response.json({models: [model('gemini-3.10-flash'), model('gemini-99-flash-image')]})
-        : Response.json({models: [model('gemini-3.9-flash')], nextPageToken: 'page-2'});
+        ? Response.json({models: [
+          model('gemini-helium', 'Speed and efficiency for high-volume workloads and everyday tasks'),
+          model('gemini-6-omni', 'Fast image and video generator'),
+          model('gemini-5-fast-preview', 'Low-latency model')
+        ]})
+        : Response.json({models: [
+          model('gemini-4-neon', 'Fast general-purpose model'),
+          model('gemini-4-carbon', 'Deep reasoning for difficult tasks'),
+          model('gemini-4-live', 'Real-time audio', ['bidiGenerateContent'])
+        ], nextPageToken: 'page-2'});
     }
     throw new Error('Unexpected external request');
   };
@@ -42,8 +51,8 @@ test('salary questions reach Gemini when market data has no featured securities'
     await advisor({method:'POST',body:{message:'cuando cobro el aguinaldo?',cuentaId:'mine',mes:'2026-12'},user:{id:'owner'},db},res);
     assert.equal(res.code,200,JSON.stringify(res.body));
     assert.equal(res.body.success,true);assert.equal(generated,1);
-    assert.deepEqual(attemptedModels, ['gemini-flash-latest']);
-    assert.equal(catalogRequests, 0, 'the official alias does not need a catalog request');
+    assert.deepEqual(attemptedModels, ['gemini-helium']);
+    assert.equal(catalogRequests, 2, 'selection considers every catalog page');
     assert.match(res.body.reply,/aguinaldo/);
     assert(!prompt.includes('undefined'),'No unavailable market field should leak as undefined');
 
@@ -52,8 +61,8 @@ test('salary questions reach Gemini when market data has no featured securities'
     await advisor(request,res);
     assert.equal(res.code,200,JSON.stringify(res.body));
     assert.equal(generated,3,'a model timeout falls back to another model');
-    assert.deepEqual(attemptedModels.slice(1), ['gemini-flash-latest', 'gemini-3.10-flash']);
-    assert.equal(catalogRequests, 2, 'the fallback considers every catalog page');
+    assert.deepEqual(attemptedModels.slice(1), ['gemini-helium', 'gemini-4-neon']);
+    assert.equal(catalogRequests, 2, 'fallback reuses the cached catalog');
 
     timeouts = 10;
     await advisor(request,res);
@@ -67,7 +76,7 @@ test('salary questions reach Gemini when market data has no featured securities'
       { role: 'user', parts: [{ text: 'Aguinaldo' }] }
     ], 'application/json');
     assert.match(reply, /aguinaldo/);
-    assert.equal(attemptedModels.at(-1), 'gemini-flash-latest', 'shared consumers use the same alias');
+    assert.equal(attemptedModels.at(-1), 'gemini-helium', 'shared consumers use the same catalog policy');
   } finally {
     globalThis.fetch=oldFetch;
     if(oldKey===undefined) delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=oldKey;

@@ -127,7 +127,7 @@ Crea una identidad CLI temporal y fixtures dentro de una transacción que revier
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Auth y configuración pública del cliente |
 | `DATABASE_URL` | Pooler y login restringido `fluxo_app`; obligatorio para escrituras |
 | `SUPABASE_SERVICE_ROLE_KEY` | Sesiones del bot y recordatorios; exclusivamente servidor |
-| `GEMINI_API_KEY` | IA; selección automática del último Gemini Flash |
+| `GEMINI_API_KEY` | IA; selección automática desde el catálogo de Gemini |
 | `FMP_API_KEY` | Búsqueda de activos cuando corresponde |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_SECRET_TOKEN` | Bot y validación del webhook |
 | `TELEGRAM_USER_LINKS` | JSON: ID numérico Telegram → UUID Supabase; sin vínculo no procesa operaciones |
