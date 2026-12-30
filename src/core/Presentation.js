@@ -90,12 +90,11 @@ export function enhanceView(root, moduleId) {
       movements.querySelector('.finset-card-header').classList.add('ux-summary-mov-header');
       movements.querySelector('.finset-card-header').append(create);
       const transfer=document.createElement('button');
-      transfer.id='dash-account-transfer';transfer.type='button';transfer.className='btn btn-outline btn-sm';transfer.textContent='Transferir';transfer.hidden=App.Store.cuentas.filter(a=>a.activa!==false).length<2;transfer.disabled=true;
+      transfer.id='dash-account-transfer';transfer.type='button';transfer.className='btn btn-outline btn-sm';transfer.innerHTML=App.Icons.get('transfer', 'icon-sm')+'<span>Transferir</span>';transfer.hidden=App.Store.cuentas.filter(a=>a.activa!==false).length<2;transfer.disabled=true;
       transfer.addEventListener('click',()=>App.Modules.dashboard.abrirTransferencia());
       movements.querySelector('.finset-card-header').append(transfer);
     }
   }
-  filters(root, ['dash-mov-cat-filter', 'dash-mov-medio-filter']);
   filters(root, ['tc-cat-filter', 'tc-cuenta-filter']);
   const vaciar = root.querySelector('#tc-btn-vaciar-inline');
   if (vaciar) {

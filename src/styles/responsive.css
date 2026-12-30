@@ -450,7 +450,6 @@ body { font-family: var(--font-ui); }
 .dash-first-use-guide,.dash-ledger-toggle,.dash-chart-toggle,.dash-category-share{display:none}
 .dash-available-line{display:flex;justify-content:flex-end;align-items:baseline;gap:8px;flex-wrap:wrap}
 .dash-balance-deficit{display:inline-flex;padding:4px 9px;border-radius:999px;font-weight:700;font-size:11px;color:var(--rojo-text);background:var(--rojo-bg,var(--fondo));border:1px solid currentColor}
-.dash-manual-filter-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 #dash-widget-movimientos > .chart-filter-status{margin-top:8px}
 #dash-widget-movimientos > .chart-filter-status[data-active="false"]{display:none}
 @media(max-width:767px){
@@ -491,8 +490,6 @@ body { font-family: var(--font-ui); }
   #vista-dashboard .ux-summary-mov-header>#dash-btn-nuevo-movimiento{grid-column:1;grid-row:2;justify-self:start;font-size:12px;min-height:40px;border-radius:10px;padding:7px 12px}
   #vista-dashboard .ux-summary-mov-header>#dash-account-transfer{grid-column:2;grid-row:2;justify-self:end;min-height:40px;border-radius:10px;font-size:12px;padding:7px 12px}
   #vista-dashboard .ux-summary-mov-header>.finset-card-actions{grid-column:1/-1;grid-row:3;gap:8px}
-  #vista-dashboard #dash-mov-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;border-radius:10px;padding:3px}
-  #vista-dashboard #dash-mov-tabs .dh-tab-btn{min-height:35px;font-size:12px}
   #vista-dashboard .dh-search-box{border-radius:10px}
   #vista-dashboard .ux-filter-trigger{border-radius:10px}
   #vista-dashboard #dash-mov-list{margin-top:8px!important}
@@ -507,8 +504,8 @@ body { font-family: var(--font-ui); }
   #vista-dashboard .dash-preview-row .dh-pill-medio{margin-right:auto;font-size:10px}
   #vista-dashboard .dash-preview-row .operation-badge{font-size:9.5px;padding:2px 4px}
   #vista-dashboard .dash-ledger-toggle{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-top:9px;border:1px solid var(--borde);border-radius:10px;font:650 13px/1.2 var(--font-ui);color:var(--primary);background:var(--primary-tint);cursor:pointer}
-  #vista-dashboard .dash-ledger-toggle span{font-size:20px;line-height:1}
-  #vista-dashboard .dash-manual-filter-chips,#vista-dashboard .chart-filter-status{margin-top:6px}
+  #vista-dashboard .dash-ledger-toggle .icon{width:14px;height:14px}
+  #vista-dashboard .chart-filter-status{margin-top:6px}
   #vista-dashboard .chart-filter-status>span{display:none}
   #vista-dashboard #dash-widget-categories .finset-categories-side-wrap{flex-direction:column;gap:6px}
   #vista-dashboard #dash-categories-legend{max-height:none;overflow:visible;scrollbar-gutter:auto;display:grid;gap:7px}
@@ -628,4 +625,173 @@ body { font-family: var(--font-ui); }
   .main-wrapper:has(#vista-dashboard.active) .app-header { column-gap: 16px; }
   .main-wrapper:has(#vista-dashboard.active) .app-header-left { flex: 0 0 auto; }
   .main-wrapper:has(#vista-dashboard.active) .app-header-center { justify-content: flex-start; }
+}
+
+/* Movement filters slide over the Resumen from the right. */
+#modal-filtros-vista-dashboard {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: 0 !important;
+  background: rgb(17 24 39 / 44%);
+  backdrop-filter: none;
+  visibility: hidden;
+  transition: opacity .2s ease, visibility .2s;
+}
+#modal-filtros-vista-dashboard.modal-open { visibility: visible; }
+#modal-filtros-vista-dashboard .modal-dialog {
+  width: min(420px, 100vw) !important;
+  max-width: 100% !important;
+  max-height: 100dvh;
+}
+#modal-filtros-vista-dashboard .modal-content {
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  border-block: 0;
+  border-right: 0;
+  transform: translateX(100%);
+  transition: transform .24s ease;
+}
+#modal-filtros-vista-dashboard.modal-open .modal-content { transform: translateX(0); }
+#modal-filtros-vista-dashboard :is(.modal-header, .modal-footer) { flex: none; padding: 14px 20px; }
+#modal-filtros-vista-dashboard .modal-header { gap: 10px; }
+#modal-filtros-vista-dashboard .modal-title { display: flex; align-items: center; gap: 6px; }
+#modal-filtros-vista-dashboard .modal-header .modal-x { border-radius: 50%; background: var(--fondo); }
+#modal-filtros-vista-dashboard .modal-body { flex: 1; min-height: 0; padding: 16px 20px; }
+#modal-filtros-vista-dashboard .modal-footer { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+#modal-filtros-vista-dashboard .modal-confirm { width: 100%; min-height: 42px; }
+.dash-filter-reset { margin-inline-start: auto; padding: 8px 2px; border: 0; color: var(--primary); background: transparent; cursor: pointer; font-size: 12px; }
+.dash-filter-count {
+  display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding-inline: 4px;
+  border-radius: 999px; background: var(--primary); color: var(--on-primary, white); font-size: 10px;
+}
+.dash-filter-form { display: grid; gap: 18px; }
+.dash-filter-form fieldset { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.dash-filter-form legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 650; }
+.dash-filter-choice {
+  position: relative; display: inline-flex; align-items: center; gap: 8px;
+  min-height: 30px; padding: 4px 10px; border: 1px solid var(--borde); border-radius: 999px;
+  background: var(--fondo); color: var(--texto); font-size: 12px; cursor: pointer;
+}
+.dash-filter-choice input { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; }
+.dash-filter-choice:has(input:checked) {
+  background: color-mix(in srgb, var(--primary) 9%, var(--superficie));
+  border-color: color-mix(in srgb, var(--primary) 60%, var(--borde));
+  color: var(--texto);
+}
+.dash-filter-choice:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.dash-filter-form .dash-filter-segment { display: block; }
+.dash-filter-segment-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 7%, var(--superficie));
+}
+.dash-filter-segment .dash-filter-choice { justify-content: center; min-height: 28px; border: 0; background: transparent; }
+.dash-filter-segment .dash-filter-choice:has(input:checked) { background: var(--superficie); font-weight: 650; }
+.dash-filter-form .dash-filter-views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dash-filter-views .dash-filter-choice { border-radius: 12px; min-height: 54px; background: var(--superficie); }
+.dash-filter-views .dash-filter-choice span { font-weight: 650; }
+.dash-filter-views .icon { width: 18px; height: 18px; color: var(--primary); }
+.dash-filter-choice .category-icon { width: 14px; height: 14px; }
+.dash-filter-views small { display: block; font-weight: 400; color: var(--texto-2); }
+.dash-filter-form .dash-filter-order { display: grid; gap: 0; }
+.dash-filter-order .dash-filter-choice { justify-content: space-between; border-radius: 0; min-height: 36px; }
+.dash-filter-order .dash-filter-choice:first-of-type { border-radius: 10px 10px 0 0; }
+.dash-filter-order .dash-filter-choice:last-of-type { border-radius: 0 0 10px 10px; }
+.dash-filter-order .dash-filter-choice + .dash-filter-choice { border-top: 0; }
+.dash-filter-order .dash-filter-choice:has(input:checked) { background: var(--fondo); border-color: var(--borde); }
+.dash-filter-order .dash-filter-choice input {
+  position: static; order: 1; opacity: 1; width: 14px; height: 14px; min-height: 14px;
+  accent-color: var(--primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  #modal-filtros-vista-dashboard, #modal-filtros-vista-dashboard .modal-content { transition: none; }
+}
+
+#vista-dashboard .dash-flow-controls, #vista-dashboard .dash-flow-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#vista-dashboard .dash-flow-navigation button {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  color: var(--primary);
+  background: var(--superficie);
+}
+#vista-dashboard .dash-flow-controls .fintech-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  font-size: 12px !important;
+}
+#vista-dashboard .dash-flow-controls .icon,
+#vista-dashboard .dash-ledger-toggle .icon {
+  width: 14px;
+  height: 14px;
+}
+#vista-dashboard .dash-ledger-toggle { gap: 6px; }
+#vista-dashboard #dash-account-transfer { gap: 6px; }
+#vista-dashboard #dash-first-use-guide:not([hidden]) {
+  background: color-mix(in srgb, var(--primary) 6%, var(--superficie));
+}
+#vista-dashboard .dash-guide-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 8px;
+  color: var(--primary);
+  background: var(--superficie);
+}
+#vista-dashboard .dash-balance-info .icon { width: 15px; height: 15px; }
+#vista-dashboard .dash-balance-info { border-color: var(--borde); }
+#vista-dashboard .finset-kpi-icon.icon-navy {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, var(--superficie));
+}
+#vista-dashboard .dh-item-icon.icon-green {
+  color: var(--verde-text);
+  background: var(--verde-tint);
+}
+#vista-dashboard .dh-item-icon.icon-red {
+  color: var(--rojo-text);
+  background: var(--rojo-tint, var(--rojo-bg));
+}
+.admin-category-name, .admin-category-field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.admin-category-field input { flex: 1; min-width: 0; }
+.admin-category-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border: 1px solid var(--borde);
+  border-radius: 9px;
+  color: var(--primary);
+  background: var(--primary-tint);
+}
+#vista-dashboard .dash-recent-movements .dh-drill-row {
+  background: transparent; border: 0; border-bottom: 1px solid var(--borde);
+  border-radius: 0; box-shadow: none; transform: none;
+}
+#vista-dashboard .dash-recent-movements .dh-drill-row:hover { background: var(--superficie-hover); }
+#vista-dashboard .dash-ledger-toggle {
+  display: flex; justify-content: center; align-items: center; width: 100%;
+  margin-top: 8px; border: 1px solid var(--borde); border-radius: var(--r-full);
+  background: var(--fondo); color: var(--texto); font-size: 12px; font-weight: 650; cursor: pointer;
+}
+@media (min-width: 768px) {
+  #vista-dashboard .dash-recent-movements .dh-drill-row { padding: 4px 2px; min-height: 41px; }
+  #vista-dashboard .dash-recent-movements .dh-item-icon { width: 29px; height: 29px; flex: 0 0 29px; }
+  #vista-dashboard .dash-recent-movements .dh-col-medio:empty { display: none; }
+  #vista-dashboard .dash-recent-movements .dh-col-medio .btn-toggle-pago { min-height: 26px; }
+  #vista-dashboard .dash-ledger-toggle { min-height: 32px; }
 }

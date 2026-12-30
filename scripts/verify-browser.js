@@ -337,7 +337,7 @@ try {
  const movement=(id,cat,mes,importe,tipo='EGRESO')=>({id_movimiento:id,id_cuenta_principal:'QA',categoria_nombre:cat,fecha:mes+'-05',importe,tipo_mov:tipo,moneda:'ARS',descripcion:id});
  const current=[movement('VIVIENDA-OCT','Vivienda','2026-10',100),movement('COMIDA-OCT','Comida','2026-10',50),movement('SUELDO-OCT','Sueldo','2026-10',500,'INGRESO')];
  const historical=[movement('VIVIENDA-SEP','Vivienda','2026-09',40),movement('COMIDA-SEP','Comida','2026-09',10),...current,movement('VIVIENDA-NOV','Vivienda','2026-11',60)];
- const evolution=[{mes:'2026-09',ingresos:0,egresos:50,balance:-50},{mes:'2026-10',ingresos:500,egresos:150,balance:350},
+ const evolution=[{mes:'2026-07',disponible:20},{mes:'2026-08',disponible:30},{mes:'2026-09',ingresos:0,egresos:50,balance:-50,disponible:-50},{mes:'2026-10',ingresos:500,egresos:150,balance:350},
   {mes:'2026-11',egresos:60,resultado:-60,disponible:-90,ahorroPendiente:20,ahorroPrevisto:20},
   {mes:'2026-12',disponible:0},{mes:'2027-01',disponible:75},{mes:'2027-02',disponible:100}];
  const crossData={success:true,kpis:{ingresos:500,egresos:150,resultado:350},movimientos:current,movimientosHistoricos:historical,evolucionMensual:evolution,evolucionPorMoneda:{ARS:evolution},kpisPorMoneda:{ARS:{ingresos:500,egresos:150,resultado:350}}};
@@ -365,13 +365,54 @@ try {
   await page.waitForFunction(name=>document.querySelector('.vista-container.active')?.id==='vista-'+name && getComputedStyle(document.querySelector('.vista-container.active')).opacity==='1',{},name);
   await click('#'+legend+' [aria-label="Filtrar: Vivienda"]');
   let text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-OCT')&&!text.includes('COMIDA-OCT'),name+' category filters list');
-  assert.deepEqual((await readChart(bar)).datasets,[[350,-90,0,75]],name+' shows only monthly available funds for four months');
+  assert.deepEqual((await readChart(bar)).datasets,[[30,-50,350,-90,0,75]],name+' shows two prior months, selected month and three forward months');
   await page.keyboard.down('Control');await click('#'+legend+' [aria-label="Filtrar: Comida"]');await page.keyboard.up('Control');
   assert.ok((await page.$eval('#'+list,el=>el.textContent)).includes('COMIDA-OCT'),name+' Ctrl adds category');
-  await canvasClick(bar,1,0);text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-NOV')&&!text.includes('VIVIENDA-OCT'),name+' projected month filters the ledger');
-  await canvasClick(bar,0,0,'axis',true);text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-OCT')&&text.includes('VIVIENDA-NOV'),name+' Ctrl axis label adds month');
+  await canvasClick(bar,3,0);text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-NOV')&&!text.includes('VIVIENDA-OCT'),name+' projected month filters the ledger');
+  await canvasClick(bar,2,0,'axis',true);text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-OCT')&&text.includes('VIVIENDA-NOV'),name+' Ctrl axis label adds month');
   await click('#vista-'+name+' .chart-filter-status button:last-child');
+  await click('#dash-flow-prev');
+  assert.deepEqual((await readChart(bar)).datasets,[[20,30,-50,350,-90,0]]);
+  await click('#dash-flow-next');
+  await click('#dash-flow-comparison');
+  assert.deepEqual((await readChart(bar)).datasets,[[0,0,500,0,0,0],[0,50,150,60,0,0]]);
+  await click('#dash-flow-available');
  }
+ const ledgerDrawer = '#modal-filtros-vista-dashboard';
+ const pickLedgerFilter = (name,value) => click(ledgerDrawer+' label:has(input[name="'+name+'"][value="'+value+'"])');
+ await click('#dash-ledger-filters');
+ await page.waitForFunction(selector => {
+  const panel = document.querySelector(selector + ' .modal-content');
+  return Math.abs(panel.getBoundingClientRect().right - innerWidth) < 2;
+ }, {}, ledgerDrawer);
+ assert.equal(await page.$(ledgerDrawer+' [name=period]'),null);
+ const housingIcon = await page.$eval('#dash-mov-list .dh-item-icon[title="Vivienda"] svg',el=>el.innerHTML);
+ assert.equal(await page.$eval(ledgerDrawer+' label:has(input[name="category"][value="Vivienda"]) svg',el=>el.innerHTML),housingIcon);
+ await pickLedgerFilter('type','EGRESO');
+ await pickLedgerFilter('category','Vivienda');
+ assert.match(await page.$eval(ledgerDrawer+' .modal-confirm',el=>el.textContent),/1 movimiento/);
+ await click(ledgerDrawer+' .modal-confirm');
+ assert.deepEqual(await page.$$eval('#dash-mov-list .dh-drill-row',rows=>rows.map(row=>row.dataset.id)),['VIVIENDA-OCT']);
+ assert.equal(await page.$eval('#dash-mov-list .dh-item-icon',el=>el.title),'Vivienda');
+ await click('#dash-ledger-filters');
+ await click(ledgerDrawer+' .dash-filter-reset');
+ await pickLedgerFilter('order','lowest');
+ await click(ledgerDrawer+' .modal-confirm');
+ assert.deepEqual(await page.$$eval('#dash-mov-list .dh-drill-row',rows=>rows.map(row=>row.dataset.id)),['COMIDA-OCT','VIVIENDA-OCT','SUELDO-OCT']);
+ await click('#dash-ledger-filters');
+ await click(ledgerDrawer+' .dash-filter-reset');
+ await pickLedgerFilter('view','category');
+ await click(ledgerDrawer+' .modal-confirm');
+ assert.ok(await page.$('#dash-mov-list [data-cat-group="Vivienda"]'));
+ await click('#btn-admin');
+ await click('#modal-admin-main [data-seccion="categorias"]');
+ await click('#adm-btn-nueva-cat');
+ await page.locator('#form-adm-cat input[name="nombre"]').fill('Vivienda');
+ assert.equal(await page.$eval('#form-adm-cat .admin-category-icon svg',el=>el.innerHTML),housingIcon);
+ await click('#modal-adm-cat .modal-x');
+ await click('#modal-admin-main .modal-x');
+
+
  await click('#tab-btn-tarjetas');
  await page.evaluate(()=>App.Store.setGlobalCurrency('ARS'));
  const tcData={success:true,kpis:{},consumos:current.filter(m=>m.tipo_mov==='EGRESO').map(m=>({...m,id_consumo_tarjeta:m.id_movimiento,id_tarjeta:'QA-CARD',tarjeta_nombre:'Visa QA',tipo_consumo:'COMUN'}))};
@@ -780,7 +821,7 @@ try {
    const overlap=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
    const cards=boxes(document.querySelectorAll('#dash-kpi-grid > *, .planning-metrics > *'));
    const header=boxes(document.querySelectorAll('.app-header-left,.app-header-actions,.app-header-center'));
-   const inputs=boxes(document.querySelectorAll('#dash-widget-movimientos .dh-filter-tabs,#dash-widget-movimientos .dh-search-box,#dash-widget-movimientos .ux-filter-trigger'));
+   const inputs=boxes(document.querySelectorAll('#dash-widget-movimientos .dh-search-box,#dash-widget-movimientos .ux-filter-trigger'));
    const rows=[...document.querySelectorAll('#dash-mov-list .dh-drill-row')].every(el=>{const cells=boxes(el.querySelectorAll('.dh-col-main,.dh-col-medio,.dh-col-amount'));return cells.every((a,i)=>cells.every((b,j)=>i===j||!overlap(a,b)));});
    const all=[cards,header,inputs].every(group=>group.every((a,i)=>group.every((b,j)=>i===j||!overlap(a,b))));
    const fit=[...document.querySelectorAll('#dash-kpi-grid .finset-kpi-value')].every(el=>el.scrollWidth<=el.clientWidth+1);

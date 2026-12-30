@@ -1,3 +1,6 @@
+import { categoryIcon } from '../core/CategoryIcons.js';
+import { activeLedgerFilters, compareLedgerRows, filterLedger, isCardPayment, isCardRefund, ledgerDefaults, movementCategory, movementDate, movementPayment, openLedgerFilters } from '../core/DashboardLedger.js';
+import { addMonthsSafe } from '../../shared/finance.js';
 import { includeTestingTransfers, openAccountTransfer } from '../core/AccountTransfers.js';
 import { cardMonthSummary, assessCardLimit } from '../../shared/card-month.js';
 import { mountSpendingLimits, renderCategoryObjectives } from '../core/SpendingLimits.js';
@@ -29,10 +32,7 @@ export class DashboardModule extends BaseModule {
 
   #movData     = [];
   #viewMode = 'detail'; // 'portfolio' | 'detail'
-  #movFilter = 'ALL'; // 'ALL' | 'INGRESO' | 'EGRESO'
   #movSearch = '';
-  #selectedMovCategoria = 'ALL';
-  #selectedMovMedio = 'ALL';
   #moneyFlowChartInstance = null;
   #categoriesDonutInstance = null;
   #donutMetric = 'gastos'; // 'gastos' | 'ingresos'
@@ -47,7 +47,10 @@ export class DashboardModule extends BaseModule {
   #lastRender = null;
   #balanceDetail = null;
   #balanceModal = null;
-  #mobileLedgerExpanded = false;
+  #ledgerFilters = { ...ledgerDefaults };
+  #ledgerExpanded = false;
+  #flowOffset = 0;
+  #flowComparison = false;
   #mobileContext = null;
   #guideUser = null;
   #guideVisible = false;
@@ -289,7 +292,7 @@ export class DashboardModule extends BaseModule {
     this.#cross.status(document.getElementById(this.vistaId));
     if (!data?.success) return;
     const mobileContext=[App.Auth?.user?.id,App.Store.cuenta,App.Store.mes,App.Store.globalCurrency].join(':');
-    if(this.#mobileContext!==mobileContext){this.#mobileContext=mobileContext;this.#mobileLedgerExpanded=false;}
+    if(this.#mobileContext!==mobileContext){this.#mobileContext=mobileContext;this.#ledgerExpanded=false;this.#flowOffset=0;this.#ledgerFilters={...this.#ledgerFilters,category:'ALL',payment:'ALL'};}
     this.#showFirstUseGuide();
 
     const originalData=data;
@@ -414,7 +417,7 @@ export class DashboardModule extends BaseModule {
         <div class="finset-dashboard">
 
           <aside id="dash-first-use-guide" class="dash-first-use-guide" hidden aria-label="Guía de primer ingreso">
-            <div class="dash-guide-heading"><span class="dash-guide-mark" aria-hidden="true">✦</span><strong>Tu Resumen en 3 pasos</strong><button type="button" id="dash-guide-close" aria-label="Cerrar guía">×</button></div>
+            <div class="dash-guide-heading"><span class="dash-guide-mark">${App.Icons.get('compass', 'icon-sm')}</span><strong>Primer ingreso a Fluxo</strong><button type="button" id="dash-guide-close" aria-label="Cerrar guía">${App.Icons.get('close', 'icon-sm')}</button></div>
             <p>Revisá tu disponible, buscá movimientos y tocá una categoría para ver sus gastos.</p>
             <button type="button" id="dash-guide-ok">Entendido</button>
           </aside>
@@ -429,7 +432,7 @@ export class DashboardModule extends BaseModule {
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
                   </div>
                   <span class="finset-kpi-title">Disponible proyectado</span>
-                  <button type="button" class="dash-balance-info" id="dash-balance-info" aria-label="Cómo se calcula el disponible" title="Cómo se calcula" disabled><span aria-hidden="true">!</span></button>
+                  <button type="button" class="dash-balance-info" id="dash-balance-info" aria-label="Cómo se calcula el disponible" title="Cómo se calcula" disabled>${App.Icons.get('info', 'icon-sm')}</button>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                   <button class="fhc-visibility-btn" id="btn-toggle-privacy" title="Ocultar/Mostrar saldo" aria-label="Alternar privacidad" aria-pressed="false">
@@ -501,13 +504,23 @@ export class DashboardModule extends BaseModule {
               <div class="finset-card-header">
                 <div class="finset-card-title-wrap">
                   <h3 class="finset-card-title">Flujo de Fondos</h3>
-                  <span class="finset-card-subtitle">Disponibles del mes seleccionado y los próximos 3 meses*</span>
+                  <span class="finset-card-subtitle" id="dash-flow-range" aria-live="polite"></span>
+                </div>
+                <div class="dash-flow-controls">
+                  <div class="fintech-pill-switch" role="group" aria-label="Vista del flujo de fondos">
+                    <button type="button" class="fintech-pill-btn active" id="dash-flow-available" aria-pressed="true">${App.Icons.get('wallet', 'icon-sm')} Disponible</button>
+                    <button type="button" class="fintech-pill-btn" id="dash-flow-comparison" aria-pressed="false">${App.Icons.get('barChart', 'icon-sm')} Ingresos y gastos</button>
+                  </div>
+                  <div class="dash-flow-navigation" role="group" aria-label="Desplazar período">
+                    <button type="button" class="btn btn-outline btn-sm" id="dash-flow-prev" aria-label="Ver un mes anterior">${App.Icons.get('chevronLeft', 'icon-sm')}</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="dash-flow-next" aria-label="Ver un mes posterior">${App.Icons.get('chevronRight', 'icon-sm')}</button>
+                  </div>
                 </div>
               </div>
               <div style="position:relative; width:100%; height:230px; margin: 4px 0;">
                 <canvas id="dash-moneyflow-canvas" role="img" aria-label="Disponible por mes"></canvas>
               </div>
-              <div class="finset-chart-summary">* Proyección según los registros de cada mes</div>
+              <div class="finset-chart-summary" id="dash-flow-projection-note">* Proyección según los registros de cada mes</div>
             </div>
 
             <!-- Right (40%): Top Categorías (FinSet Side-by-Side) -->
@@ -556,28 +569,18 @@ export class DashboardModule extends BaseModule {
                 </div>
 
                 <div class="finset-card-actions dh-pills-row" style="margin-left:auto; gap:6px; align-items:center;">
-                  <div class="dh-filter-tabs" id="dash-mov-tabs">
-                    <button class="dh-tab-btn active" data-filter="ALL" id="dash-mov-tab-all">Todos</button>
-                    <button class="dh-tab-btn" data-filter="INGRESO" id="dash-mov-tab-ing">Ingresos</button>
-                    <button class="dh-tab-btn" data-filter="EGRESO" id="dash-mov-tab-egr">Gastos</button>
-                  </div>
-
                   <div class="dh-search-box" style="margin:0;">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    <input type="text" id="dash-mov-search" placeholder="Buscar movimientos" class="finset-search-input">
+                    <input type="text" id="dash-mov-search" placeholder="Buscar por nombre, monto o categoría" class="finset-search-input">
                   </div>
 
-                  <select id="dash-mov-cat-filter" class="finset-select-sm" title="Filtrar por categoría">
-                    <option value="ALL">Categoría: Todas</option>
-                  </select>
-
-                  <select id="dash-mov-medio-filter" class="finset-select-sm" title="Filtrar por tipo de pago">
-                    <option value="ALL">Medio: Todos</option>
-                  </select>
+                  <button type="button" class="btn btn-outline btn-sm ux-filter-trigger" id="dash-ledger-filters" aria-haspopup="dialog">
+                    ${App.Icons.get('sliders', 'icon-sm')} Filtros <span class="dash-filter-count" hidden></span>
+                  </button>
                 </div>
               </div>
 
-              <div id="dash-manual-filter-chips" class="dash-manual-filter-chips" hidden></div>
+
               <!-- Lista de movimientos -->
               <div class="dh-drilldown-list dh-side-main" id="dash-mov-list" style="margin-top:12px; max-height:510px; overflow-y:auto; padding-right:4px;">
                 <!-- Rendered dynamically -->
@@ -795,25 +798,24 @@ export class DashboardModule extends BaseModule {
       });
     });
 
-    // Movimientos Tabs & Search
-    document.getElementById('dash-mov-tab-all')?.addEventListener('click', () => this.#setMovFilter('ALL'));
-    document.getElementById('dash-mov-tab-ing')?.addEventListener('click', () => this.#setMovFilter('INGRESO'));
-    document.getElementById('dash-mov-tab-egr')?.addEventListener('click', () => this.#setMovFilter('EGRESO'));
-
-    document.getElementById('dash-mov-search')?.addEventListener('input', (e) => {
-      this.#movSearch = e.target.value;
+    document.getElementById('dash-mov-search')?.addEventListener('input', event => {
+      this.#movSearch = event.target.value;
+      this.#ledgerExpanded = false;
       this.#renderMovimientos();
     });
-
-    document.getElementById('dash-mov-cat-filter')?.addEventListener('change', (e) => {
-      this.#selectedMovCategoria = e.target.value;
-      this.#renderMovimientos();
-    });
-
-    document.getElementById('dash-mov-medio-filter')?.addEventListener('change', (e) => {
-      this.#selectedMovMedio = e.target.value;
-      this.#renderMovimientos();
-    });
+    document.getElementById('dash-ledger-filters')?.addEventListener('click', () => this.#openLedgerFilters());
+    for (const [id, comparison] of [['dash-flow-available', false], ['dash-flow-comparison', true]]) {
+      document.getElementById(id)?.addEventListener('click', () => {
+        this.#flowComparison = comparison;
+        this.#renderMoneyFlowChart();
+      });
+    }
+    for (const [id, step] of [['dash-flow-prev', -1], ['dash-flow-next', 1]]) {
+      document.getElementById(id)?.addEventListener('click', () => {
+        this.#flowOffset += step;
+        this.#renderMoneyFlowChart();
+      });
+    }
 
     // Tarjetas carousel
     document.getElementById('dash-tc-prev')?.addEventListener('click', (e) => { e.stopPropagation(); this.#navigateTc(-1); });
@@ -1441,38 +1443,55 @@ export class DashboardModule extends BaseModule {
     if (!canvas || !this.#balanceDetail) return;
 
     const { mes, cuenta, currency, projection, view } = this.#balanceDetail;
-    const months = rollingMonths(mes, 4);
+    const start = addMonthsSafe(mes + '-01', this.#flowOffset - 2).toISOString().slice(0, 7);
+    const months = rollingMonths(start, 6);
     const plans = App.Store.preferencias?.financial_plans;
+    const history = new Map(view.history.map(item => [item.mes, item]));
+    const totals = months.map(month => month === mes ? view.kpis : history.get(month));
+    const projected = months.map(month => history.get(month)?.esProyectado ?? (month > mes));
     const available = months.map((month, index) => {
-      if (index === 0) return projection.projected;
-      const totals = view.history.find(item => item.mes === month);
-      return totals ? dashboardProjection(totals, plans?.[`${cuenta}:${currency}:${month}`]?.reserve).projected : null;
+      if (month === mes) return projection.projected;
+      const item = totals[index];
+      return item ? dashboardProjection(item, plans?.[`${cuenta}:${currency}:${month}`]?.reserve).projected : null;
     });
 
+    document.getElementById('dash-flow-prev').disabled = !view.history.length || start <= view.history[0].mes;
+    document.getElementById('dash-flow-next').disabled = !view.history.length || months.at(-1) >= view.history.at(-1).mes;
+    document.getElementById('dash-flow-range').textContent =
+      App.Utils.formatearMes(start) + ' – ' + App.Utils.formatearMes(months.at(-1));
+    for (const [id, selected] of [['dash-flow-available', !this.#flowComparison], ['dash-flow-comparison', this.#flowComparison]]) {
+      const button = document.getElementById(id);
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
+    canvas.setAttribute('aria-label', this.#flowComparison ? 'Ingresos y gastos por mes' : 'Disponible por mes');
+    document.getElementById('dash-flow-projection-note').hidden = !projected.some(Boolean);
+
+    const bars = { borderRadius: 5, maxBarThickness: 48 };
+    const datasets = this.#flowComparison ? [
+      { ...bars, label: 'Ingresos', data: totals.map(item => item ? item.ingresos ?? 0 : null),
+        backgroundColor: projected.map(future => future ? '#99d9c4' : '#047857') },
+      { ...bars, label: 'Gastos', data: totals.map(item => item ? Math.abs(item.egresos ?? 0) : null),
+        backgroundColor: projected.map(future => future ? '#aaa7db' : '#1D195D') }
+    ] : [{
+      ...bars, label: 'Disponible', data: available,
+      backgroundColor: available.map((value, index) => value < 0
+        ? (projected[index] ? '#fca5a5' : '#be123c')
+        : (projected[index] ? '#99d9c4' : '#047857'))
+    }];
     this.#moneyFlowChartInstance?.destroy();
     this.#moneyFlowChartInstance = new Chart(canvas, {
       type: 'bar',
-      data: {
-        labels: months.map((month, index) => App.Utils.formatearMes(month) + (index ? '*' : '')),
-        datasets: [{
-          label: 'Disponible',
-          data: available,
-          backgroundColor: available.map((value, index) => value < 0
-            ? (index ? 'rgba(239, 68, 68, 0.45)' : '#EF4444')
-            : (index ? 'rgba(16, 185, 129, 0.45)' : '#10B981')),
-          borderRadius: 6,
-          barPercentage: 0.65
-        }]
-      },
+      data: { labels: months.map((month, index) => App.Utils.formatearMes(month) + (projected[index] ? '*' : '')), datasets },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          legend: { display: false },
+          legend: { display: this.#flowComparison, labels: { usePointStyle: true } },
           tooltip: {
             callbacks: {
-              label: ({ dataIndex, parsed }) =>
-                (dataIndex ? 'Disponible proyectado: ' : 'Disponible: ') + this.#formatChartMoney(parsed.y)
+              label: ({ dataset, dataIndex, parsed }) =>
+                dataset.label + (projected[dataIndex] ? ' (proyección): ' : ': ') + this.#formatChartMoney(parsed.y)
             }
           }
         },
@@ -1494,7 +1513,7 @@ export class DashboardModule extends BaseModule {
         }
       }
     });
-    this.#cross.chart(this.#moneyFlowChartInstance, { dimension: 'mes', values: months });
+    this.#cross.chart(this.#moneyFlowChartInstance, { dimension: 'mes', values: months, types: this.#flowComparison ? ['INGRESO', 'EGRESO'] : null });
   }
 
   #renderTopCategoriesWidget() {
@@ -1629,8 +1648,40 @@ export class DashboardModule extends BaseModule {
   // --- SECCIÓN 8C: MÓDULO UNIFICADO DE MOVIMIENTOS ---
 
   #setMovFilter(tipo) {
-    this.#movFilter = tipo || 'ALL';
+    this.#ledgerFilters.type = tipo || 'ALL';
+    this.#ledgerExpanded = false;
     this.#renderMovimientos();
+  }
+
+  #ledgerRows() {
+    const rows = this.#cross.has('mes') ? this.#historyMovs : this.#movData;
+    return this.#cross.apply(rows, movementDimensions).filter(row =>
+      !/impuesto de sellos|imp\.sellos|percep\.sant|iva rg|iibb|db\.rg/i.test(row.descripcion || ''));
+  }
+
+  #openLedgerFilters() {
+    const rows = this.#ledgerRows();
+    const sortedValues = field => [...new Set(rows.map(field).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    const category = sortedValues(movementCategory);
+    const payment = sortedValues(movementPayment);
+    const filters = this.#ledgerFilters;
+    openLedgerFilters({
+      filters,
+      options: {
+        category: category.includes(filters.category) || filters.category === 'ALL' ? category : [...category, filters.category],
+        payment: payment.includes(filters.payment) || filters.payment === 'ALL' ? payment : [...payment, filters.payment]
+      },
+      count: draft => {
+        const matches = filterLedger(rows, draft, this.#movSearch);
+        const refunds = matches.filter(isCardRefund).length;
+        return matches.length - Math.max(0, refunds - 1);
+      },
+      apply: draft => {
+        this.#ledgerFilters = draft;
+        this.#ledgerExpanded = false;
+        this.#renderMovimientos();
+      }
+    });
   }
 
   #renderMovimientos() {
@@ -1638,116 +1689,12 @@ export class DashboardModule extends BaseModule {
     const titleEl = document.getElementById('dash-mov-title');
     const badgeEl = document.getElementById('dash-mov-badge');
     const summaryEl = document.getElementById('dash-mov-summary');
-    const catFilterSelect = document.getElementById('dash-mov-cat-filter');
     if (!listEl) return;
 
-    const isTaxConsumo = (m) => {
-      const d = (m.descripcion || '').toLowerCase();
-      return d.includes('impuesto de sellos') ||
-             d.includes('imp.sellos') ||
-             d.includes('iva rg') ||
-             d.includes('iibb') ||
-             d.includes('db.rg') ||
-             d.includes('percep-sant');
-    };
-    const isPagoTC = (m) => (
-      m.is_pago_tc ||
-      m.id_categoria === 'CAT_PAGO_TC' ||
-      (typeof m.descripcion === 'string' && m.descripcion.toLowerCase().startsWith('pago resumen:')) ||
-      (typeof m.categoria_nombre === 'string' && m.categoria_nombre.toLowerCase().includes('pago de tarjeta'))
-    );
-
-    const cleanData = this.#cross.apply(this.#cross.has('mes') ? this.#historyMovs : this.#movData, movementDimensions).filter(m => !isTaxConsumo(m));
-
-    // 1. Populate category and payment method filter options from current data
-    if (catFilterSelect) {
-      const currentVal = this.#selectedMovCategoria || 'ALL';
-      const availableCats = new Set();
-      cleanData.forEach(m => {
-        if (m.tipo_mov === 'EGRESO') {
-          if (isPagoTC(m)) {
-            availableCats.add('Pago de Tarjeta de Crédito');
-          } else {
-            availableCats.add(m.categoria_nombre || 'General');
-          }
-        } else if (m.tipo_mov === 'INGRESO') {
-          availableCats.add(m.categoria_nombre || 'Ingreso');
-        }
-      });
-      const sortedOpts = Array.from(availableCats).sort();
-      catFilterSelect.innerHTML = `<option value="ALL">Categoría: Todas</option>` +
-        sortedOpts.map(cat => `<option value="${App.Utils.escapeHtml(cat)}" ${cat === currentVal ? 'selected' : ''}>${App.Utils.escapeHtml(cat)}</option>`).join('');
-      catFilterSelect.value = currentVal;
-    }
-
-    const medioFilterSelect = document.getElementById('dash-mov-medio-filter');
-    if (medioFilterSelect) {
-      const currentMedio = this.#selectedMovMedio || 'ALL';
-      const availableMedios = new Set();
-      cleanData.forEach(m => {
-        const rawM = (m.medio_pago || '').trim().toLowerCase();
-        if (rawM) {
-          if (rawM === 'transferencia') availableMedios.add('Transferencia');
-          else if (rawM.includes('tarjeta') || rawM.includes('credito') || rawM.includes('crédito')) availableMedios.add('Tarjeta de Crédito');
-          else if (rawM.includes('debito') || rawM.includes('débito')) availableMedios.add('Tarjeta de Débito');
-          else if (rawM === 'efectivo') availableMedios.add('Efectivo');
-          else availableMedios.add(rawM.charAt(0).toUpperCase() + rawM.slice(1));
-        }
-      });
-      const sortedMedios = Array.from(availableMedios).sort();
-      medioFilterSelect.innerHTML = `<option value="ALL">Medio: Todos</option>` +
-        sortedMedios.map(med => `<option value="${App.Utils.escapeHtml(med)}" ${med === currentMedio ? 'selected' : ''}>${App.Utils.escapeHtml(med)}</option>`).join('');
-      medioFilterSelect.value = currentMedio;
-    }
-
-    // 2. Filter by type (ALL, INGRESO, EGRESO)
-    // Filosofía Copilot/Monarch: En 'Gastos' se muestran egresos operativos (sin duplicar pago de resumen).
-    // En 'Todos' se ve el flujo completo de dinero incluyendo la liquidación de la tarjeta.
-    let filtered = cleanData;
-    if (this.#movFilter === 'INGRESO') {
-      filtered = filtered.filter(m => financialKind(m) === 'INCOME');
-    } else if (this.#movFilter === 'EGRESO') {
-      filtered = filtered.filter(m => financialKind(m) === 'EXPENSE');
-    }
-
-    // 3. Filter by category selection
-    if (this.#selectedMovCategoria && this.#selectedMovCategoria !== 'ALL') {
-      filtered = filtered.filter(m => {
-        const cat = isPagoTC(m) ? 'Pago de Tarjeta de Crédito' : (m.categoria_nombre || (m.tipo_mov === 'INGRESO' ? 'Ingreso' : 'General'));
-        return cat === this.#selectedMovCategoria;
-      });
-    }
-
-    // 3b. Filter by medio de pago selection
-    if (this.#selectedMovMedio && this.#selectedMovMedio !== 'ALL') {
-      filtered = filtered.filter(m => {
-        const rawM = (m.medio_pago || '').trim().toLowerCase();
-        let normalized = rawM ? rawM.charAt(0).toUpperCase() + rawM.slice(1) : '';
-        if (rawM === 'transferencia') normalized = 'Transferencia';
-        else if (rawM.includes('tarjeta') || rawM.includes('credito') || rawM.includes('crédito')) normalized = 'Tarjeta de Crédito';
-        else if (rawM.includes('debito') || rawM.includes('débito')) normalized = 'Tarjeta de Débito';
-        else if (rawM === 'efectivo') normalized = 'Efectivo';
-        return normalized === this.#selectedMovMedio;
-      });
-    }
-
-    // 4. Filter by live search text
-    if (this.#movSearch.trim()) {
-      const q = this.#movSearch.toLowerCase().trim();
-      filtered = filtered.filter(m => {
-        const desc = (m.descripcion || '').toLowerCase();
-        const cat = (m.categoria_nombre || '').toLowerCase();
-        const medio = (m.medio_pago || '').toLowerCase();
-        return desc.includes(q) || cat.includes(q) || medio.includes(q);
-      });
-    }
-
-    // 5. Consolidate Reintegros TC
-    const isRefund = (m) => (
-      m.id_categoria === 'CAT_REINTEGRO_TC' ||
-      (typeof m.descripcion === 'string' && m.descripcion.toLowerCase().startsWith('reintegro tc')) ||
-      (typeof m.categoria_nombre === 'string' && m.categoria_nombre.toLowerCase().includes('reintegro tc'))
-    );
+    const filters = this.#ledgerFilters;
+    const filtered = filterLedger(this.#ledgerRows(), filters, this.#movSearch);
+    const isPagoTC = isCardPayment;
+    const isRefund = isCardRefund;
     const refundItems = filtered.filter(isRefund);
     let displayMovements = filtered.filter(m => !isRefund(m));
     let consolidadoRefund = null;
@@ -1762,7 +1709,7 @@ export class DashboardModule extends BaseModule {
         id_categoria: 'CAT_REINTEGRO_TC',
         tipo_mov: 'INGRESO',
         importe: sumRefunds,
-        fecha: refundItems[0]?.fecha || new Date().toISOString(),
+        fecha: refundItems.map(movementDate).sort().at(-1),
         medio_pago: 'transferencia',
         items_agrupados: refundItems,
         es_consolidado: true
@@ -1770,45 +1717,32 @@ export class DashboardModule extends BaseModule {
       displayMovements.push(consolidadoRefund);
     }
 
+    displayMovements.sort((a, b) => compareLedgerRows(filters.order, a, b));
+
     // Calculate sum of filtered
     const totalFiltered = displayMovements.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
 
     // Update Header Badge and Title
     if (badgeEl) {
-      badgeEl.className = 'dh-drilldown-badge badge-' + this.#movFilter.toLowerCase();
+      badgeEl.className = 'dh-drilldown-badge badge-' + this.#ledgerFilters.type.toLowerCase();
     }
     if (titleEl) {
-      if (this.#movFilter === 'INGRESO') titleEl.textContent = 'Movimientos: Ingresos';
-      else if (this.#movFilter === 'EGRESO') titleEl.textContent = 'Movimientos: Gastos';
-      else titleEl.textContent = 'Movimientos';
+      if (this.#ledgerFilters.type === 'INGRESO') titleEl.textContent = 'Movimientos: Ingresos';
+      else if (this.#ledgerFilters.type === 'EGRESO') titleEl.textContent = 'Movimientos: Gastos';
+      else titleEl.textContent = 'Todos los Movimientos';
     }
     if (summaryEl) {
       const countLabel = displayMovements.length === 1 ? '1 movimiento' : `${displayMovements.length} movimientos`;
       summaryEl.textContent = `${countLabel} · ${this.#formatChartMoney(totalFiltered)}`;
     }
 
-    // Update active tab buttons
-    ['all', 'ing', 'egr'].forEach(k => {
-      const btn = document.getElementById(`dash-mov-tab-${k}`);
-      if (btn) {
-        const isAct = (k === 'all' && this.#movFilter === 'ALL') ||
-                      (k === 'ing' && this.#movFilter === 'INGRESO') ||
-                      (k === 'egr' && this.#movFilter === 'EGRESO');
-        btn.classList.toggle('active', isAct);
-      }
-    });
+    const trigger = document.getElementById('dash-ledger-filters');
+    const filterCount = activeLedgerFilters(filters);
+    const filterBadge = trigger.querySelector('.dash-filter-count');
+    filterBadge.textContent = filterCount;
+    filterBadge.hidden = filterCount === 0;
+    trigger.setAttribute('aria-label', filterCount ? `Filtros, ${filterCount} activos` : 'Filtros');
 
-    const manualChips=document.getElementById('dash-manual-filter-chips');
-    if(manualChips){
-      manualChips.replaceChildren();
-      for(const [label,value,selector] of [['Categoría',this.#selectedMovCategoria,'dash-mov-cat-filter'],['Medio',this.#selectedMovMedio,'dash-mov-medio-filter']]){
-        if(!value||value==='ALL')continue;
-        const b=document.createElement('button');b.type='button';b.className='chart-filter-chip';b.textContent=label+': '+value+' ×';b.setAttribute('aria-label','Quitar filtro '+label);
-        b.addEventListener('click',()=>{const select=document.getElementById(selector);select.value='ALL';select.dispatchEvent(new Event('change',{bubbles:true}));});
-        manualChips.append(b);
-      }
-      manualChips.hidden=manualChips.children.length===0;
-    }
     if (displayMovements.length === 0) {
       listEl.innerHTML = `
         <div class="dh-empty-state" style="padding:32px 16px;">
@@ -1821,79 +1755,25 @@ export class DashboardModule extends BaseModule {
       return;
     }
 
-    const getCategoryIconSvg = (catName, tipo) => {
-      const cat = (catName || '').toLowerCase();
-      // Sueldos / Salarios / Honorarios / Trabajo
-      if (cat.includes('sueldo') || cat.includes('salario') || cat.includes('honorario') || cat.includes('nomina') || cat.includes('nómina') || cat.includes('laboral') || cat.includes('trabajo') || cat.includes('empleo')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>`;
-      }
-      // Inversiones / Rendimientos / Dividendos
-      if (cat.includes('invers') || cat.includes('rendim') || cat.includes('dividend') || cat.includes('plazo fijo') || cat.includes('interes') || cat.includes('interés')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>`;
-      }
-      // Reintegros / Devoluciones / Reembolsos
-      if (cat.includes('reintegro') || cat.includes('devoluc') || cat.includes('reembolso')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>`;
-      }
-      // Ventas / Comercio
-      if (cat.includes('venta') || cat.includes('comercio')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>`;
-      }
-      // Alimentos / Supermercado
-      if (cat.includes('super') || cat.includes('alimen') || cat.includes('comida')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>`;
-      }
-      // Servicios / Luz / Gas / Internet
-      if (cat.includes('serv') || cat.includes('luz') || cat.includes('gas') || cat.includes('internet')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
-      }
-      // Auto / Combustible / Transporte
-      if (cat.includes('auto') || cat.includes('combust') || cat.includes('nafta') || cat.includes('viaje') || cat.includes('transporte')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`;
-      }
-      // Salud / Farmacia
-      if (cat.includes('salud') || cat.includes('farmacia')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>`;
-      }
-      // Vivienda / Alquiler / Hogar
-      if (cat.includes('vivienda') || cat.includes('alquiler') || cat.includes('hogar')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`;
-      }
-      // Default (billetera/carpeta neutral, exactamente igual que el criterio utilizado para Gastos)
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12V8H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>`;
-    };
-
-    const formatMedioPago = (mStr) => {
-      if (!mStr) return '';
-      const s = String(mStr).trim().toLowerCase();
-      if (s === 'transferencia') return 'Transferencia';
-      if (s.includes('tarjeta') || s.includes('credito') || s.includes('crédito')) return 'Tarjeta de Crédito';
-      if (s.includes('debito') || s.includes('débito')) return 'Tarjeta de Débito';
-      if (s === 'efectivo') return 'Efectivo';
-      return s.charAt(0).toUpperCase() + s.slice(1);
-    };
-
     const renderMovementRow = (r, opts = {}) => {
       const esIngreso = r.tipo_mov === 'INGRESO';
-      const iconClass = esIngreso ? 'icon-green' : 'icon-subtle';
+      const iconClass = esIngreso ? 'icon-green' : 'icon-red';
       const sign = esIngreso ? '+' : '-';
       const valClass = esIngreso ? 'positivo' : 'negativo';
       const isPago = isPagoTC(r);
-      const catName = isPago ? 'Pago Tarjeta de Crédito' : (r.categoria_nombre || (esIngreso ? 'Ingreso' : 'General'));
+      const catName = movementCategory(r);
       const desc = operationInfo(r).description || catName;
       const fechaStr = App.Utils.formatearFecha(r.fecha?.value || r.fecha);
-      const medioFmt = formatMedioPago(r.medio_pago);
+      const medioFmt = movementPayment(r);
       const medio = medioFmt ? `<span class="dh-pill-medio">${App.Utils.escapeHtml(medioFmt)}</span>` : '';
       const isConsolidado = !!r.es_consolidado;
       const badgeConsolidado = isConsolidado ? `<span class="badge badge-tc" style="font-size:0.68rem; margin-left:4px;">${r.items_agrupados?.length || 0} reintegros</span>` : '';
       const badgePagoTC = isPago ? `<span class="badge" style="background:rgba(37,99,235,0.12); color:#2563eb; font-size:0.68rem; font-weight:600; padding:2px 7px; border-radius:6px; margin-left:4px;">💳 Flujo de Pago TC</span>` : '';
 
       const badgeCuota = r.account_transfer_id || (opts.preview && operationInfo(r).label==='Simple') ? '' : operationBadge(r);
-      const iconMarkup = (opts.hideCatIcon && !isPago)
-        ? `<div class="dh-item-dot" style="width:6px; height:6px; border-radius:50%; background:var(--texto-3); opacity:0.6; margin-right:10px; margin-left:4px; flex-shrink:0;"></div>`
-        : `<div class="dh-item-icon ${iconClass}">
-            ${isPago ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>` : getCategoryIconSvg(catName, r.tipo_mov)}
-          </div>`;
+      const iconMarkup = `<span class="dh-item-icon ${iconClass}" title="${App.Utils.escapeHtml(catName)}">
+        ${categoryIcon(catName)}
+      </span>`;
 
       const showCatBadge = !opts.hideCatBadge && !opts.preview;
       const catColMarkup = showCatBadge
@@ -1903,7 +1783,7 @@ export class DashboardModule extends BaseModule {
         : '';
 
       return `
-        <div class="dh-drill-row ${opts.preview ? 'dash-preview-row' : ''} ${!showCatBadge ? 'no-cat' : ''} ${isConsolidado ? 'is-consolidated' : ''} ${isPago ? 'is-pago-tc' : ''}" data-id="${r.id_movimiento || r.id}">
+        <div class="dh-drill-row ${opts.preview ? 'dash-preview-row' : ''} ${!showCatBadge ? 'no-cat' : ''} ${isConsolidado ? 'is-consolidated' : ''} ${isPago ? 'is-pago-tc' : ''}" data-id="${App.Utils.escapeHtml(r.id_movimiento || r.id)}">
           <div class="dh-col-main">
             ${iconMarkup}
             <div class="dh-col-desc-wrap">
@@ -1928,212 +1808,188 @@ export class DashboardModule extends BaseModule {
       `;
     };
 
-    // Separate into Ingresos and Egresos
-    const ingresos = displayMovements.filter(m => financialKind(m) === 'INCOME');
-    const egresos = displayMovements.filter(m => financialKind(m) === 'EXPENSE');
-    const internalTransfers=displayMovements.filter(m=>m.account_transfer_id);
-    const transfers = displayMovements.filter(m => !m.account_transfer_id && !['INCOME','EXPENSE'].includes(financialKind(m)));
+    const grouped = filters.view === 'category';
+    const canExpand = displayMovements.length > 4;
+    const expanded = this.#ledgerExpanded || this.#cross.active || !!this.#movSearch.trim() || filterCount > 0;
+    listEl.dataset.ledgerView = grouped ? 'grouped' : expanded ? 'list' : 'recent';
+    if (grouped) {
+      let accordionsHtml = '';
+      // Separate into Ingresos and Egresos
+      const ingresos = displayMovements.filter(m => financialKind(m) === 'INCOME');
+      const egresos = displayMovements.filter(m => financialKind(m) === 'EXPENSE');
+      const internalTransfers=displayMovements.filter(m=>m.account_transfer_id);
+      const transfers = displayMovements.filter(m => !m.account_transfer_id && !['INCOME','EXPENSE'].includes(financialKind(m)));
 
-    // Group Egresos by category
-    const catGroups = {};
-    egresos.forEach(m => {
-      const isPago = isPagoTC(m);
-      const catName = isPago ? 'Pago de Tarjeta de Crédito' : (m.categoria_nombre || 'General');
-      if (!catGroups[catName]) {
-        const catDef = (window._appCategorias || []).find(c => c.id_categoria === m.id_categoria || (c.nombre && c.nombre.toLowerCase() === catName.toLowerCase()));
-        catGroups[catName] = {
-          name: catName,
-          jerarquia: isPago ? '99 - Flujo de Tarjetas' : (catDef?.jerarquia || ''),
-          items: [],
-          subtotal: 0
-        };
-      }
-      catGroups[catName].items.push(m);
-      catGroups[catName].subtotal += Math.abs(Number(m.importe || 0));
-    });
+      // Group Egresos by category
+      const catGroups = Object.create(null);
+      egresos.forEach(m => {
+        const isPago = isPagoTC(m);
+        const catName = isPago ? 'Pago de Tarjeta de Crédito' : (m.categoria_nombre || 'General');
+        if (!catGroups[catName]) {
+          const catDef = (window._appCategorias || []).find(c => c.id_categoria === m.id_categoria || (c.nombre && c.nombre.toLowerCase() === catName.toLowerCase()));
+          catGroups[catName] = {
+            name: catName,
+            jerarquia: isPago ? '99 - Flujo de Tarjetas' : (catDef?.jerarquia || ''),
+            items: [],
+            subtotal: 0
+          };
+        }
+        catGroups[catName].items.push(m);
+        catGroups[catName].subtotal += Math.abs(Number(m.importe || 0));
+      });
 
-    // Sort Egresos categories by jerarquia (e.g. '0 - Gastos vivienda'), then alphabetically
-    const sortedCatGroups = Object.values(catGroups).sort((a, b) => {
-      const jA = (a.jerarquia || '').trim();
-      const jB = (b.jerarquia || '').trim();
-      if (jA && jB) {
-        return jA.localeCompare(jB, undefined, { numeric: true, sensitivity: 'base' });
-      }
-      if (jA && !jB) return -1;
-      if (!jA && jB) return 1;
-      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-    });
+      // Sort Egresos categories by jerarquia (e.g. '0 - Gastos vivienda'), then alphabetically
+      const sortedCatGroups = Object.values(catGroups).sort((a, b) => compareLedgerRows(filters.order, a.items[0], b.items[0]));
 
-    // Group Ingresos by category
-    const incomeCatGroups = {};
-    ingresos.forEach(m => {
-      const catName = m.categoria_nombre || 'Ingresos Varios';
-      if (!incomeCatGroups[catName]) {
-        const catDef = (window._appCategorias || []).find(c => c.id_categoria === m.id_categoria || (c.nombre && c.nombre.toLowerCase() === catName.toLowerCase()));
-        incomeCatGroups[catName] = {
-          name: catName,
-          jerarquia: catDef?.jerarquia || '',
-          items: [],
-          subtotal: 0
-        };
-      }
-      incomeCatGroups[catName].items.push(m);
-      incomeCatGroups[catName].subtotal += Math.abs(Number(m.importe || 0));
-    });
+      // Group Ingresos by category
+      const incomeCatGroups = Object.create(null);
+      ingresos.forEach(m => {
+        const catName = m.categoria_nombre || 'Ingresos Varios';
+        if (!incomeCatGroups[catName]) {
+          const catDef = (window._appCategorias || []).find(c => c.id_categoria === m.id_categoria || (c.nombre && c.nombre.toLowerCase() === catName.toLowerCase()));
+          incomeCatGroups[catName] = {
+            name: catName,
+            jerarquia: catDef?.jerarquia || '',
+            items: [],
+            subtotal: 0
+          };
+        }
+        incomeCatGroups[catName].items.push(m);
+        incomeCatGroups[catName].subtotal += Math.abs(Number(m.importe || 0));
+      });
 
-    // Sort Ingresos categories by jerarquia, then alphabetically
-    const sortedIncomeCatGroups = Object.values(incomeCatGroups).sort((a, b) => {
-      const jA = (a.jerarquia || '').trim();
-      const jB = (b.jerarquia || '').trim();
-      if (jA && jB) {
-        return jA.localeCompare(jB, undefined, { numeric: true, sensitivity: 'base' });
-      }
-      if (jA && !jB) return -1;
-      if (!jA && jB) return 1;
-      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-    });
+      // Sort Ingresos categories by jerarquia, then alphabetically
+      const sortedIncomeCatGroups = Object.values(incomeCatGroups).sort((a, b) => compareLedgerRows(filters.order, a.items[0], b.items[0]));
 
-    let accordionsHtml = '';
 
-    // If Ingresos present and allowed by filter, render Ingresos master accordion containing category accordions
-    if (ingresos.length > 0 && this.#movFilter !== 'EGRESO') {
-      const subtotalIngresos = ingresos.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
+      // If Ingresos present and allowed by filter, render Ingresos master accordion containing category accordions
+      if (ingresos.length > 0 && this.#ledgerFilters.type !== 'EGRESO') {
+        const subtotalIngresos = ingresos.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
 
-      let incomeCategoriesHtml = '';
-      sortedIncomeCatGroups.forEach(group => {
-        incomeCategoriesHtml += `
-          <div class="finset-cat-accordion is-open" data-cat-group="${App.Utils.escapeHtml(group.name)}">
+        let incomeCategoriesHtml = '';
+        sortedIncomeCatGroups.forEach(group => {
+          incomeCategoriesHtml += `
+            <div class="finset-cat-accordion is-open" data-cat-group="${App.Utils.escapeHtml(group.name)}">
+              <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
+                <div class="fca-header-left">
+                  <span class="fca-chevron">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+                  </span>
+                  <span class="fca-icon icon-subtle">
+                    ${categoryIcon(group.name)}
+                  </span>
+                  <span class="fca-title">${App.Utils.escapeHtml(group.name)}</span>
+                  ${group.jerarquia ? `<span class="fca-badge-jerarquia" title="Jerarquía">${App.Utils.escapeHtml(group.jerarquia)}</span>` : ''}
+                  <span class="fca-count">${group.items.length} ${group.items.length === 1 ? 'ingreso' : 'ingresos'}</span>
+                </div>
+                <div class="fca-header-right">
+                  <span class="fca-subtotal positivo">+ ${this.#formatChartMoney(group.subtotal)}</span>
+                </div>
+              </div>
+              <div class="fca-body">
+                ${group.items.map(m => renderMovementRow(m, { hideCatBadge: true })).join('')}
+              </div>
+            </div>
+          `;
+        });
+
+        accordionsHtml += `
+          <div class="finset-cat-accordion is-open is-income" data-cat-group="Ingresos">
             <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
               <div class="fca-header-left">
                 <span class="fca-chevron">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
                 </span>
-                <span class="fca-icon icon-subtle">
-                  ${getCategoryIconSvg(group.name, 'INGRESO')}
+                <span class="fca-icon icon-green">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
                 </span>
-                <span class="fca-title">${App.Utils.escapeHtml(group.name)}</span>
-                ${group.jerarquia ? `<span class="fca-badge-jerarquia" title="Jerarquía">${App.Utils.escapeHtml(group.jerarquia)}</span>` : ''}
-                <span class="fca-count">${group.items.length} ${group.items.length === 1 ? 'ingreso' : 'ingresos'}</span>
+                <span class="fca-title">Ingresos</span>
+                <span class="fca-count">${ingresos.length} ${ingresos.length === 1 ? 'ingreso' : 'ingresos'}</span>
               </div>
               <div class="fca-header-right">
-                <span class="fca-subtotal positivo">+ ${this.#formatChartMoney(group.subtotal)}</span>
+                <span class="fca-subtotal positivo">+ ${this.#formatChartMoney(subtotalIngresos)}</span>
               </div>
             </div>
-            <div class="fca-body">
-              ${group.items.map(m => renderMovementRow(m, { hideCatIcon: true, hideCatBadge: true })).join('')}
+            <div class="fca-body fca-body-nested">
+              ${incomeCategoriesHtml}
             </div>
           </div>
         `;
-      });
+      }
 
-      accordionsHtml += `
-        <div class="finset-cat-accordion is-open is-income" data-cat-group="Ingresos">
-          <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
-            <div class="fca-header-left">
-              <span class="fca-chevron">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-              </span>
-              <span class="fca-icon icon-green">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-              </span>
-              <span class="fca-title">Ingresos</span>
-              <span class="fca-count">${ingresos.length} ${ingresos.length === 1 ? 'ingreso' : 'ingresos'}</span>
+      // If Egresos present and allowed by filter, render Gastos master accordion containing category accordions
+      if (egresos.length > 0 && this.#ledgerFilters.type !== 'INGRESO') {
+        const subtotalEgresos = egresos.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
+
+        let expenseCategoriesHtml = '';
+        sortedCatGroups.forEach(group => {
+          const ids=[...new Set(group.items.filter(m=>financialKind(m)==='EXPENSE').map(m=>m.id_categoria).filter(Boolean))];
+          expenseCategoriesHtml += `
+            <div class="finset-cat-accordion is-open" data-cat-group="${App.Utils.escapeHtml(group.name)}" data-objective-category="${ids.length===1?App.Utils.escapeHtml(ids[0]):''}">
+              <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
+                <div class="fca-header-left">
+                  <span class="fca-chevron">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+                  </span>
+                  <span class="fca-icon icon-subtle">
+                    ${categoryIcon(group.name)}
+                  </span>
+                  <span class="fca-title">${App.Utils.escapeHtml(group.name)}</span>
+                  ${group.jerarquia ? `<span class="fca-badge-jerarquia" title="Jerarquía">${App.Utils.escapeHtml(group.jerarquia)}</span>` : ''}
+                  <span class="fca-count">${group.items.length} ${group.items.length === 1 ? 'gasto' : 'gastos'}</span>
+                </div>
+                <div class="fca-header-right">
+                  <span class="fca-subtotal negativo">- ${this.#formatChartMoney(group.subtotal)}</span>
+                </div>
+              </div>
+              <div class="fca-body">
+                ${group.items.map(m => renderMovementRow(m, { hideCatBadge: true })).join('')}
+              </div>
             </div>
-            <div class="fca-header-right">
-              <span class="fca-subtotal positivo">+ ${this.#formatChartMoney(subtotalIngresos)}</span>
-            </div>
-          </div>
-          <div class="fca-body fca-body-nested">
-            ${incomeCategoriesHtml}
-          </div>
-        </div>
-      `;
-    }
+          `;
+        });
 
-    // If Egresos present and allowed by filter, render Gastos master accordion containing category accordions
-    if (egresos.length > 0 && this.#movFilter !== 'INGRESO') {
-      const subtotalEgresos = egresos.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
-
-      let expenseCategoriesHtml = '';
-      sortedCatGroups.forEach(group => {
-        const ids=[...new Set(group.items.filter(m=>financialKind(m)==='EXPENSE').map(m=>m.id_categoria).filter(Boolean))];
-        expenseCategoriesHtml += `
-          <div class="finset-cat-accordion is-open" data-cat-group="${App.Utils.escapeHtml(group.name)}" data-objective-category="${ids.length===1?App.Utils.escapeHtml(ids[0]):''}">
+        accordionsHtml += `
+          <div class="finset-cat-accordion is-open is-expense" data-cat-group="Gastos">
             <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
               <div class="fca-header-left">
                 <span class="fca-chevron">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
                 </span>
-                <span class="fca-icon icon-subtle">
-                  ${getCategoryIconSvg(group.name, 'EGRESO')}
+                <span class="fca-icon icon-red">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg>
                 </span>
-                <span class="fca-title">${App.Utils.escapeHtml(group.name)}</span>
-                ${group.jerarquia ? `<span class="fca-badge-jerarquia" title="Jerarquía">${App.Utils.escapeHtml(group.jerarquia)}</span>` : ''}
-                <span class="fca-count">${group.items.length} ${group.items.length === 1 ? 'gasto' : 'gastos'}</span>
+                <span class="fca-title">Gastos</span>
+                <span class="fca-count">${egresos.length} ${egresos.length === 1 ? 'gasto' : 'gastos'}</span>
               </div>
               <div class="fca-header-right">
-                <span class="fca-subtotal negativo">- ${this.#formatChartMoney(group.subtotal)}</span>
+                <span class="fca-subtotal negativo">- ${this.#formatChartMoney(subtotalEgresos)}</span>
               </div>
             </div>
-            <div class="fca-body">
-              ${group.items.map(m => renderMovementRow(m, { hideCatIcon: true, hideCatBadge: true })).join('')}
+            <div class="fca-body fca-body-nested">
+              ${expenseCategoriesHtml}
             </div>
           </div>
         `;
-      });
+      }
 
-      accordionsHtml += `
-        <div class="finset-cat-accordion is-open is-expense" data-cat-group="Gastos">
-          <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
-            <div class="fca-header-left">
-              <span class="fca-chevron">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-              </span>
-              <span class="fca-icon icon-red">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg>
-              </span>
-              <span class="fca-title">Gastos</span>
-              <span class="fca-count">${egresos.length} ${egresos.length === 1 ? 'gasto' : 'gastos'}</span>
-            </div>
-            <div class="fca-header-right">
-              <span class="fca-subtotal negativo">- ${this.#formatChartMoney(subtotalEgresos)}</span>
-            </div>
-          </div>
-          <div class="fca-body fca-body-nested">
-            ${expenseCategoriesHtml}
-          </div>
-        </div>
-      `;
-    }
-
-    if(internalTransfers.length && this.#movFilter==='ALL') accordionsHtml+=`<details class="planning-transfers" open><summary>Transferencias entre cuentas · ${internalTransfers.length}</summary>${internalTransfers.map(r=>renderMovementRow(r)).join('')}</details>`;
-    if (transfers.length && this.#movFilter === 'ALL') {
-      accordionsHtml += `<details class="planning-transfers"><summary>Ahorro, inversión y pagos internos · ${transfers.length} registros</summary><p class="planning-note">No suman consumo ni ingresos ganados.</p>${transfers.map(r=>renderMovementRow(r)).join('')}</details>`;
-    }
-    if (!accordionsHtml) {
-      listEl.innerHTML = `
-        <div class="dh-empty-state" style="padding:32px 16px;">
-          <div class="dh-empty-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-          </div>
-          <span>No se encontraron movimientos para esta selección</span>
-        </div>
-      `;
-      return;
-    }
-
-    const mobile=this.#mobileMedia.matches;
-    const unfiltered=this.#movFilter==='ALL'&&!this.#cross.active&&!this.#movSearch.trim()&&(!this.#selectedMovCategoria||this.#selectedMovCategoria==='ALL')&&(!this.#selectedMovMedio||this.#selectedMovMedio==='ALL');
-    listEl.dataset.ledgerView=mobile&&unfiltered&&!this.#mobileLedgerExpanded?'recent':'grouped';
-    if(mobile && unfiltered && !this.#mobileLedgerExpanded){
-      const recent=[...displayMovements].sort((a,b)=>String(b.fecha?.value||b.fecha||'').localeCompare(String(a.fecha?.value||a.fecha||''))).slice(0,4);
-      listEl.innerHTML=`<div class="dash-recent-movements">${recent.map(row=>renderMovementRow(row,{preview:true})).join('')}</div><button type="button" class="dash-ledger-toggle" id="dash-ledger-toggle">${displayMovements.length>4?'Ver todos los '+displayMovements.length+' movimientos':'Ver por categoría'} <span aria-hidden="true">›</span></button>`;
-    }else{
-      listEl.innerHTML = `${mobile&&unfiltered?'<button type="button" class="dash-ledger-toggle dash-ledger-collapse" id="dash-ledger-toggle">Mostrar movimientos recientes</button>':''}<div class="dh-accordions-wrap" style="max-height:480px; overflow-y:auto; padding-right:4px;">${accordionsHtml}</div>`;
-      renderCategoryObjectives(listEl,this.#movData);
+      if(internalTransfers.length && this.#ledgerFilters.type==='ALL') accordionsHtml+=`<details class="planning-transfers" open><summary>Transferencias entre cuentas · ${internalTransfers.length}</summary>${internalTransfers.map(r=>renderMovementRow(r)).join('')}</details>`;
+      if (transfers.length && this.#ledgerFilters.type === 'ALL') {
+        accordionsHtml += `<details class="planning-transfers"><summary>Ahorro, inversión y pagos internos · ${transfers.length} registros</summary><p class="planning-note">No suman consumo ni ingresos ganados.</p>${transfers.map(r=>renderMovementRow(r)).join('')}</details>`;
+      }
+      listEl.innerHTML = `<div class="dh-accordions-wrap">${accordionsHtml}</div>`;
+      renderCategoryObjectives(listEl, this.#movData);
+    } else {
+      const rows = expanded ? displayMovements : displayMovements.slice(0, 4);
+      const toggle = canExpand && (!expanded || this.#ledgerExpanded)
+        ? `<button type="button" class="dash-ledger-toggle" id="dash-ledger-toggle" aria-expanded="${expanded}">
+             ${expanded ? 'Mostrar menos' : 'Mostrar más (' + displayMovements.length + ' movimientos)'}
+             ${App.Icons.get(expanded ? 'chevronUp' : 'chevronDown', 'icon-sm')}
+           </button>` : '';
+      listEl.innerHTML = `<div class="dash-recent-movements">${rows.map(row => renderMovementRow(row, { preview: true })).join('')}</div>${toggle}`;
     }
     listEl.querySelector('#dash-ledger-toggle')?.addEventListener('click',()=>{
-      this.#mobileLedgerExpanded=!this.#mobileLedgerExpanded;
+      this.#ledgerExpanded=!this.#ledgerExpanded;
       this.#renderMovimientos();
       const anchor=document.getElementById('dash-widget-movimientos');
       anchor?.scrollIntoView({block:'start',behavior:'instant'});
