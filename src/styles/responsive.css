@@ -818,9 +818,9 @@ body { font-family: var(--font-ui); }
   .main-wrapper:has(#vista-tarjetas.active) .app-header-center { justify-content: flex-start; }
   .main-wrapper:has(#vista-tarjetas.active) #account-select-ui { display: none !important; }
   #vista-tarjetas .finset-kpi-card { min-height: 114px; padding: 14px; }
-  #vista-tarjetas #tc-widget-consumos { max-height: 453px; }
+  #vista-tarjetas #tc-widget-consumos { max-height: 500px; }
   #vista-tarjetas .finset-kpi-header { margin-bottom: 8px; }
-  #vista-tarjetas #tc-widget-moneyflow .tc-flow-canvas { height: 128px; }
+  #vista-tarjetas #tc-widget-moneyflow .tc-flow-canvas { height: 186px; }
   #vista-tarjetas #tc-widget-categories .fintech-donut-wrapper { height: 148px !important; }
 }
 .tc-card-strip-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 12px; }
@@ -859,7 +859,8 @@ body { font-family: var(--font-ui); }
 #vista-tarjetas .tc-purchase-row .dh-col-amount { grid-area: amount; }
 #vista-tarjetas .tc-purchase-row .dh-item-icon { color: var(--rojo-text); background: color-mix(in srgb, var(--rojo-text) 8%, var(--superficie)); }
 #vista-tarjetas .finset-kpi-value { text-align: left; }
-#vista-tarjetas #tc-period-switch { display: none; }
+#vista-tarjetas .tc-flow-navigation { display: flex; align-items: center; gap: 6px; }
+#vista-tarjetas .tc-flow-navigation button { min-width: 36px; padding: 0 8px; }
 .tc-flow-canvas { position: relative; width: 100%; height: 200px; margin: 4px 0; }
 #vista-tarjetas #tc-widget-moneyflow .finset-chart-summary { justify-content: flex-end; }
 #vista-tarjetas #tc-widget-moneyflow .finset-card-header { margin-bottom: 8px; }
@@ -885,4 +886,20 @@ html[data-theme="dark"] #app-sidebar .logo-light {
   #app-sidebar.collapsed .sidebar-logo-full {
     display: none !important;
   }
+}
+
+@media (min-width: 1201px) {
+  .app-header {
+    padding-inline: max(32px, calc((100% - var(--module-content-width)) / 2)) !important;
+  }
+  .app-header-left { flex: 0 0 auto; }
+  .app-header-center { justify-content: flex-start; }
+}
+#vista-tarjetas .ux-analytics-layout { margin-bottom: 0; }
+#vista-tarjetas .ux-auxiliary-panels { margin-bottom: 0 !important; }
+#vista-tarjetas .tc-card-strip-title { align-items: center; }
+.tc-card-strip-links { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+#vista-tarjetas #tc-view-billing { min-height: 34px; color: var(--primary); }
+@media (min-width: 1201px) {
+  #vista-tarjetas .ux-analytics-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
 }

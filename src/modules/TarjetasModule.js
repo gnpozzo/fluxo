@@ -1,10 +1,11 @@
+import { addMonthsSafe } from '../../shared/finance.js';
 import { categoryIcon } from '../core/CategoryIcons.js';
 import { readSetting, saveSetting } from '../core/FinancialSettings.js';
 import { cardMonthSummary, assessCardLimit, externalCardCharge } from '../../shared/card-month.js';
 import { cardProjection } from '../../shared/financial-model.js';
 import { chartFont } from '../core/DesignSystem.js';
-import { operationInfo, operationBadge, paymentStatus } from '../core/OperationPresentation.js';
-import { ChartFilters, monthKey, movementDimensions, filteredEvolution } from '../core/ChartFilters.js';
+import { operationInfo, operationBadge } from '../core/OperationPresentation.js';
+import { ChartFilters, monthKey } from '../core/ChartFilters.js';
 'use strict';
 import Chart from 'chart.js/auto';
 /* ============================================================
@@ -50,12 +51,12 @@ export class TarjetasModule extends BaseModule {
   #savedViewPosition = null;
   #chartInstance = null;
   #evolucionChartInstance = null;
-  #proyeccionesData = [];
   #projectionRows = null;
   #projectionContext = null;
   #evolucionData = [];
   #currentView = 'mes';
-  #moneyFlowPeriod = '6M';
+  #flowOffset = 0;
+  #projectionRange = null;
   #catMetric = 'gastos';
   #cardListView = 'list';
   #cardOrder = 'recent';
@@ -89,7 +90,6 @@ export class TarjetasModule extends BaseModule {
   }
 
   destruir() {
-    this.#proyeccionesData = [];
     this.#chartInstance?.destroy();
     this.#chartInstance = null;
     this.#evolucionChartInstance?.destroy();
@@ -216,9 +216,11 @@ export class TarjetasModule extends BaseModule {
   }
 
   _renderProyecciones(data) {
-     this.#proyeccionesData = data?.proyeccion || [];
+     const context = [App.Store.cuenta, App.Store.mes].join(':');
+     if (this.#projectionContext !== context) this.#flowOffset = 0;
+     this.#projectionRange = data?.rango || null;
      this.#projectionRows = data?.consumos || null;
-     this.#projectionContext = [App.Store.cuenta, App.Store.mes].join(':');
+     this.#projectionContext = context;
      this.#renderMoneyFlowChart();
   }
 
@@ -239,7 +241,10 @@ export class TarjetasModule extends BaseModule {
               </button>
       </div>
       <section class="tc-month-heading" aria-label="Selección de tarjeta">
-        <div class="tc-card-strip-title"><span>Seleccioná una tarjeta o mirá el consolidado</span><span id="tc-active-card-count"></span></div>
+        <div class="tc-card-strip-title"><span>Seleccioná una tarjeta o mirá el consolidado</span><div class="tc-card-strip-links">
+          <span id="tc-active-card-count"></span>
+          <button type="button" class="btn btn-ghost btn-sm" id="tc-view-billing">Ver facturación ${App.Icons.get('chevronDown', 'icon-sm')}</button>
+        </div></div>
         <div id="tc-card-strip" class="tc-card-strip"></div>
       </section>
       <!-- ═══ ROW 1: SCORECARDS FINSET (3 Columns) ═══ -->
@@ -323,13 +328,12 @@ export class TarjetasModule extends BaseModule {
           <div class="finset-card-header">
             <div class="finset-card-title-wrap">
               <h3 class="finset-card-title">Flujo de Fondos</h3>
-              <span class="finset-card-subtitle" id="tc-moneyflow-sub">Evolución histórica últimos 6 meses</span>
+              <span class="finset-card-subtitle" id="tc-moneyflow-sub" aria-live="polite">Consumos por mes</span>
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <div class="fintech-pill-switch" id="tc-period-switch">
-                <button class="fintech-pill-btn active" data-period="6M">6M</button>
-                <button class="fintech-pill-btn" data-period="12M">12M</button>
-                <button class="fintech-pill-btn" data-period="YTD">Año actual</button>
+              <div class="tc-flow-navigation" role="group" aria-label="Desplazar período del gráfico">
+                <button type="button" class="btn btn-outline btn-sm" id="tc-flow-prev" aria-label="Ver un mes anterior">${App.Icons.get('chevronLeft', 'icon-sm')}</button>
+                <button type="button" class="btn btn-outline btn-sm" id="tc-flow-next" aria-label="Ver un mes posterior">${App.Icons.get('chevronRight', 'icon-sm')}</button>
               </div>
             </div>
           </div>
@@ -418,7 +422,7 @@ export class TarjetasModule extends BaseModule {
         </div>
 
         <!-- Right (40%): Mis Tarjetas (Carrusel + 4 Tarjetas de Resumen FinSet) -->
-        <div class="finset-card" id="tc-widget-cards-panel">
+        <div class="finset-card" id="tc-widget-cards-panel" tabindex="-1">
           <div class="finset-card-header" style="justify-content:space-between; align-items:center;">
             <div class="finset-card-title-wrap">
               <h3 class="finset-card-title">Detalle de facturación</h3>
@@ -1068,6 +1072,11 @@ export class TarjetasModule extends BaseModule {
       });
 
       document.getElementById('tc-purchase-filters')?.addEventListener('click', () => this.#openPurchaseFilters());
+      document.getElementById('tc-view-billing')?.addEventListener('click', () => {
+        const billing = document.getElementById('tc-widget-cards-panel');
+        billing.focus({ preventScroll: true });
+        billing.scrollIntoView({ block: 'start' });
+      });
       document.getElementById('tc-card-strip')?.addEventListener('click', event => {
         const card = event.target.closest('[data-tc-select]');
         if (card) this.#selectCard(card.dataset.tcSelect || null);
@@ -1096,15 +1105,12 @@ export class TarjetasModule extends BaseModule {
         this.#filterConsumos();
       });
 
-      // Period switch for Money Flow (6M, 12M, YTD)
-      document.getElementById('tc-period-switch')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          document.querySelectorAll('#tc-period-switch .fintech-pill-btn').forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          this.#moneyFlowPeriod = btn.dataset.period || '6M';
+      for (const [id, step] of [['tc-flow-prev', -1], ['tc-flow-next', 1]]) {
+        document.getElementById(id)?.addEventListener('click', () => {
+          this.#flowOffset += step;
           this.#renderMoneyFlowChart();
         });
-      });
+      }
 
       // Categories switch (% Consumos vs Por Tarjeta)
       document.getElementById('tc-cat-switch')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
@@ -1785,40 +1791,29 @@ export class TarjetasModule extends BaseModule {
     if (!canvas) return;
 
     const currentMes = App.Store.mes || new Date().toISOString().substring(0, 7);
-    const currentYear = currentMes.substring(0, 4);
-
     const currency = App.Store.globalCurrency || 'ARS';
-    const format = value => App.Utils.formatearMonedaNativa(value,currency);
-    const source = this.#projectionContext === [App.Store.cuenta, App.Store.mes].join(':') && this.#projectionRows !== null ? this.#projectionRows : this.#allConsumos;
+    const format = value => App.Utils.formatearMonedaNativa(value, currency);
+    const hasProjection = this.#projectionContext === [App.Store.cuenta, currentMes].join(':') && this.#projectionRows !== null;
+    const offset = hasProjection ? this.#flowOffset : 0;
+    const start = addMonthsSafe(currentMes + '-01', offset - 2).toISOString().slice(0, 7);
+    const source = hasProjection ? this.#projectionRows : this.#allConsumos;
     let pool = this.#cross.apply(source, this.#chartDimensions(), ['mes']).filter(c => (c.moneda || 'ARS') === currency);
-    if(this.#selectedTcId) pool=pool.filter(c=>c.id_tarjeta===this.#selectedTcId);
-    if(this.#selectedCategorias.size) pool=pool.filter(c=>this.#selectedCategorias.has(c.categoria_nombre||'General'));
-    const dataList=cardProjection(pool,currentMes,currency);
-    // Filter by selected period
-    let filtered = [];
-    if (this.#moneyFlowPeriod === 'YTD') {
-      filtered = dataList.filter(d => d.mes.startsWith(currentYear));
-      if (!filtered.length) filtered = dataList.slice(0, 6);
-    } else if (this.#moneyFlowPeriod === '12M') {
-      filtered = dataList.slice(0, 12);
-    } else { // 6M
-      filtered = dataList.slice(0, 6);
-    }
+    if (this.#selectedTcId) pool = pool.filter(c => c.id_tarjeta === this.#selectedTcId);
+    if (this.#selectedCategorias.size) pool = pool.filter(c => this.#selectedCategorias.has(c.categoria_nombre || 'General'));
+    const filtered = cardProjection(pool, start, currency).slice(0, 6);
+    const end = filtered.at(-1).mes;
+    const range = hasProjection ? this.#projectionRange : null;
+    document.getElementById('tc-flow-prev').disabled = !range || start <= range.desde;
+    document.getElementById('tc-flow-next').disabled = !range || end >= range.hasta;
 
-    const subEl = document.getElementById('tc-moneyflow-sub');
-    if (subEl) {
-      const activeCard = this.#selectedTcId ? this.#tarjetas.find(t => t.id_tarjeta === this.#selectedTcId) : null;
-      const cardSuffix = activeCard ? ` • ${activeCard.nombre}` : ' • Consolidado';
-      const catSuffix = this.#selectedCategorias.size > 0 ? ` (${this.#selectedCategorias.size} cat. seleccionadas)` : '';
-      if (this.#moneyFlowPeriod === '6M') subEl.textContent = 'Compromisos registrados · próximos 6 meses' + cardSuffix + catSuffix;
-      else if (this.#moneyFlowPeriod === '12M') subEl.textContent = 'Compromisos registrados · 12 meses' + cardSuffix + catSuffix;
-      else subEl.textContent = `Vencimientos del año ${currentYear}` + cardSuffix + catSuffix;
-    }
+    const activeCard = this.#tarjetas.find(card => card.id_tarjeta === this.#selectedTcId);
+    document.getElementById('tc-moneyflow-sub').textContent =
+      `${App.Utils.formatearMes(start)} – ${App.Utils.formatearMes(end)} · ${activeCard?.nombre || 'Consolidado'}`;
 
     this.#evolucionChartInstance?.destroy();
     const ctx = canvas.getContext('2d');
     const labels = filtered.map(d => App.Utils.formatearMes(d.mes));
-    const totals = filtered.map(d => Math.round(d.total));
+    const totals = filtered.map(d => hasProjection || d.mes === currentMes ? d.total : null);
 
     this.#evolucionChartInstance = new Chart(ctx, {
       type: 'bar',
@@ -1827,7 +1822,7 @@ export class TarjetasModule extends BaseModule {
         datasets: [{
           label: 'Compromisos registrados',
           data: totals,
-          backgroundColor: '#1D195D',
+          backgroundColor: filtered.map(row => row.mes > currentMes ? '#aaa7db' : '#1D195D'),
           borderRadius: 5,
           barPercentage: 0.65,
           categoryPercentage: 0.8
@@ -1868,21 +1863,10 @@ export class TarjetasModule extends BaseModule {
     // Summary under chart
     const sumEl = document.getElementById('tc-moneyflow-summary');
     if (sumEl && filtered.length > 0) {
-      const sumTotal = totals.reduce((a, b) => a + b, 0);
-      const avg = sumTotal / filtered.length;
-      const maxVal = Math.max(...totals);
-      const maxItem = filtered.find(f => Math.round(f.total) === maxVal);
-      sumEl.innerHTML = `<p class="planning-note">Solo operaciones registradas. Recurrentes futuros estimados; faltan compras nuevas e impuestos no informados.</p>
+      const sumTotal = totals.reduce((sum, value) => sum + (value ?? 0), 0);
+      sumEl.innerHTML = `<p class="planning-note">Los meses futuros muestran cuotas y recurrencias registradas.</p>
         <div class="finset-chart-summary-item">
-          <span class="finset-chart-summary-label">Promedio mensual</span>
-          <span class="finset-chart-summary-val">${format(avg)}</span>
-        </div>
-        <div class="finset-chart-summary-item">
-          <span class="finset-chart-summary-label">Mes con mayor cargo</span>
-          <span class="finset-chart-summary-val">${maxItem ? App.Utils.formatearMes(maxItem.mes) : '—'} (${format(maxVal)})</span>
-        </div>
-        <div class="finset-chart-summary-item">
-          <span class="finset-chart-summary-label">Total proyectado (${this.#moneyFlowPeriod})</span>
+          <span class="finset-chart-summary-label">Total del período</span>
           <span class="finset-chart-summary-val negativo">${format(sumTotal)}</span>
         </div>
       `;

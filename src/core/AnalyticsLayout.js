@@ -25,7 +25,10 @@ export function mountAnalyticsLayout(root, moduleId) {
   chartsParent.before(layout);
   main.classList.add('ux-operations-card'); list.classList.add('ux-operations-scroll');
   list.tabIndex = 0; list.setAttribute('role', 'region'); list.setAttribute('aria-label', 'Listado de operaciones');
-  layout.append(main, aside); aside.append(categories, evolution);
+  layout.append(main, aside);
+  aside.append(categories);
+  if (moduleId === 'tarjetas') auxiliary.after(evolution);
+  else aside.append(evolution);
   chartsParent.remove();
   auxiliary.classList.add('ux-auxiliary-panels');
   if (!auxiliary.children.length) auxiliary.remove();

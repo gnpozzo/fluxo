@@ -219,9 +219,17 @@ try {
     const rect = el.getBoundingClientRect();
     return {left: rect.left, right: rect.right, width: rect.width};
    });
+   if (name === 'Tarjetas') {
+    const geometry = await page.$eval('#vista-tarjetas', root => {
+     const measure = id => root.querySelector('#' + id).getBoundingClientRect();
+     const ledger = measure('tc-widget-consumos'), billing = measure('tc-widget-cards-panel'), flow = measure('tc-widget-moneyflow');
+     return billing.top >= ledger.bottom && flow.top >= billing.bottom && Math.abs(flow.width - root.clientWidth) < 2;
+    });
+    assert.ok(geometry, 'Facturación follows Consumos and Flujo de Fondos spans the module');
+   }
    if (name === 'Resumen') {
     summaryBounds = bounds;
-    if (width === 1920) assert.equal(bounds.width, 1152);
+    if (width === 1920) assert.equal(bounds.width, 1440);
    } else {
     assert.ok(Math.abs(bounds.left - summaryBounds.left) < 2 && Math.abs(bounds.right - summaryBounds.right) < 2,
       name+' uses the same horizontal bounds as Resumen at '+width);
@@ -452,15 +460,21 @@ try {
  const tcData={success:true,kpis:{},consumos:current.filter(m=>m.tipo_mov==='EGRESO').map(m=>({...m,id_consumo_tarjeta:m.id_movimiento,id_tarjeta:'QA-CARD',tarjeta_nombre:'Visa QA',tipo_consumo:'COMUN'}))};
  await page.waitForNetworkIdle();await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);},tcData);
  await click('#tc-categories-legend [aria-label="Filtrar: Vivienda"]');
- assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][0],100);
+ assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][2],100);
  assert.ok(!(await page.$eval('#tc-consumos-list',el=>el.textContent)).includes('COMIDA-OCT'));
  await canvasClick('tc-categories-donut-canvas',1,0,'element',true);
- assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][0],150,'Ctrl donut adds another category');
+ assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][2],150,'Ctrl donut adds another category');
  await click('#vista-tarjetas .chart-filter-status button:last-child');
 
  const futureTC={...tcData.consumos[0],id_consumo_tarjeta:'FUTURE-NOV',descripcion:'VIVIENDA-NOV',fecha:'2026-11-05',importe:200};
- await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._renderProyecciones({consumos:data});},[...tcData.consumos,futureTC]);
- await canvasClick('tc-moneyflow-canvas',1,0);
+ await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._renderProyecciones({
+  consumos:data,rango:{desde:'2026-07',hasta:'2027-03'}
+ });},[...tcData.consumos,futureTC,{...futureTC,id_consumo_tarjeta:'PAST-SEP',fecha:'2026-09-05',importe:80}]);
+ assert.deepEqual((await readChart('tc-moneyflow-canvas')).datasets[0],[0,80,150,200,0,0]);
+ await click('#tc-flow-prev');
+ assert.deepEqual((await readChart('tc-moneyflow-canvas')).datasets[0],[0,0,80,150,200,0]);
+ await click('#tc-flow-next');
+ await canvasClick('tc-moneyflow-canvas',3,0);
  assert.ok((await page.$eval('#tc-consumos-list',el=>el.textContent)).includes('VIVIENDA-NOV'));
  assert.ok(!(await page.$eval('#tc-consumos-list',el=>el.textContent)).includes('VIVIENDA-OCT'));
  assert.equal((await readChart('tc-categories-donut-canvas')).datasets[0][0],200,'future bar cascades to the same future detail in donut');
@@ -468,7 +482,7 @@ try {
  await click('#pill-usd');await page.waitForNetworkIdle();
  const usdTC={...tcData,consumos:[...tcData.consumos,{...futureTC,id_consumo_tarjeta:'USD-NATIVE',fecha:'2026-10-05',moneda:'USD',importe:25}]};
  await page.evaluate(async data=>{const mod=await App.Modules.tarjetas.load();mod._render(data);mod._renderProyecciones({consumos:data.consumos});},usdTC);
- assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][0],25,'USD forecast does not convert or sum pesos');
+ assert.equal((await readChart('tc-moneyflow-canvas')).datasets[0][2],25,'USD forecast does not convert or sum pesos');
  assert.ok((await page.$eval('#tc-donut-center-val',el=>el.textContent)).includes('25,00'));
  await click('#pill-ars');await page.waitForNetworkIdle();
  await click('#tab-btn-cc');
@@ -615,7 +629,7 @@ try {
   await click('#'+nav);await page.evaluate(async({name,data})=>{const mod=await App.Modules[name].load();mod._render(data);},{name,data});
   await page.waitForFunction(mainId=>{
    const main=document.getElementById(mainId),charts=main.parentElement.querySelector(mainId==='dash-widget-movimientos'?'#dash-widget-categories':'.ux-analytics-charts');
-   const expectedHeight = mainId === 'tc-widget-consumos' ? Math.min(453, charts.getBoundingClientRect().height) : charts.getBoundingClientRect().height;
+   const expectedHeight = mainId === 'tc-widget-consumos' ? Math.min(500, charts.getBoundingClientRect().height) : charts.getBoundingClientRect().height;
    return Math.abs(main.getBoundingClientRect().height-expectedHeight)<2;
   },{},mainId);
   const style=await page.$eval('#'+mainId,el=>{
