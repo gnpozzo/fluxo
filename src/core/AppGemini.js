@@ -708,7 +708,8 @@ export class GeminiChatController {
       const response = await fetch('/api/aiAdvisor', {
         method: 'POST',
         headers: headers,
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(55_000)
       });
 
       let data = null;
@@ -719,7 +720,10 @@ export class GeminiChatController {
       this.#hideLoader();
 
       if (!response.ok || !data?.success) {
-        throw new Error(data?.error || `HTTP error: ${response.status}`);
+        const fallback = response.status === 504
+          ? 'La respuesta tardó demasiado. Volvé a intentar con el mismo mensaje.'
+          : `No se pudo generar una respuesta (HTTP ${response.status}).`;
+        throw new Error(data?.error || fallback);
       }
 
       const modelText = data.reply || 'No se pudo generar respuesta.';
@@ -744,7 +748,10 @@ export class GeminiChatController {
     } catch (err) {
       App.log('FluxoAI', 'error', err);
       this.#hideLoader();
-      this.#appendMessageEl('error', `Error de FluxoAI: ${err.message || 'Verificá tu conexión o credenciales.'}`);
+      const message = err.name === 'TimeoutError'
+        ? 'La respuesta tardó demasiado. Volvé a intentar con el mismo mensaje.'
+        : err.message || 'Verificá tu conexión.';
+      this.#appendMessageEl('error', `Error de FluxoAI: ${message}`);
       this.#scrollToBottom();
     }
   }

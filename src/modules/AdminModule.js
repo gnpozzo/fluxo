@@ -55,7 +55,6 @@ export class AdminModule extends BaseModule {
       const allowed=['_setDefaultCuenta','_editCuenta','_deleteCuenta','_setDefaultTarjeta','_editTarjeta','_deleteTarjeta','_editCategoria','_deleteCategoria','_setDefaultSubcuenta','_editSubcuenta','_deleteSubcuenta','_editUsuarioCC','_deleteUsuarioCC'];
       if(button && allowed.includes(button.dataset.adminAction)) this[button.dataset.adminAction](button.dataset.adminId);
     });
-    this._bindListeners();
     App.log('AdminModule', 'init', 'Módulo admin iniciado');
   }
 
@@ -1009,15 +1008,6 @@ export class AdminModule extends BaseModule {
       App.Toast.success('Usuario eliminado.');
       this.#renderUsuariosCC();
     } catch (e) { App.Toast.error(e.message); }
-  }
-
-  // --- SECCIÓN 5: LISTENERS ---
-
-  _bindListeners() {
-    document.getElementById('btn-admin')
-      ?.addEventListener('click', () => this.#abrirPanel());
-    document.getElementById('btn-admin-header')
-      ?.addEventListener('click', () => this.#abrirPanel());
   }
 }
 

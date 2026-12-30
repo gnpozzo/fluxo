@@ -27,20 +27,17 @@ export function parseModelVersion(modelName) {
  * De esta forma, la app siempre utiliza automáticamente la versión más reciente sin
  * requerir cambios manuales de código cuando Google actualice sus modelos.
  */
-export async function getDynamicGeminiFlashModels(key) {
+export async function getDynamicGeminiFlashModels(key, signal) {
   const now = Date.now();
   if (cachedModels && cachedModels.length > 0 && now < cacheExpiry) {
     return cachedModels;
   }
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2500); // 2.5s timeout
-
+    const timeout = AbortSignal.timeout(2500);
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${key}`, {
-      signal: controller.signal
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout
     });
-    clearTimeout(timeoutId);
 
     if (res.ok) {
       const data = await res.json();

@@ -51,9 +51,4 @@
       btnHeaderGemini?.addEventListener('click', openGemini);
       geminiClose?.addEventListener('click', closeGemini);
       geminiOverlay?.addEventListener('click', closeGemini);
-
-      // --- Config header button (same as sidebar Ajustes) ---
-      document.getElementById('btn-admin-header')?.addEventListener('click', () => {
-        document.getElementById('btn-admin')?.click();
-      });
     })();

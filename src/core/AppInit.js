@@ -1,3 +1,4 @@
+import { resumeSettingsAfterRefresh } from './LazyModule.js';
 'use strict';
 /* ============================================================
    app-init.html — v6.0.0
@@ -273,6 +274,8 @@ class AppInit {
 
       // Navegar al tab inicial (Dashboard unificado)
       this.#navegarTab('vista-dashboard');
+
+      resumeSettingsAfterRefresh();
 
       // Prefetch paralelo en background (sin bloquear UI)
       if (App.Prefetch) {

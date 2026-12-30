@@ -123,7 +123,7 @@ const server=http.createServer((req,res)=>{
   });return;
  }
  if(req.url.startsWith('/api/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(fixtures[req.url.split('?')[0].slice(5)]||{success:true,data:[]}));return;}
- const relative=req.url==='/'?'index.html':req.url.split('?')[0].slice(1);
+ const relative=req.url.split('?')[0].slice(1) || 'index.html';
  const file=path.resolve('dist',relative);
  if(!file.startsWith(path.resolve('dist')+path.sep)||!fs.existsSync(file)){res.statusCode=404;res.end();return;}
  res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':'application/octet-stream');
@@ -163,6 +163,28 @@ try {
  assert.equal(await page.$$eval('[onclick],[onerror],[onsubmit]',els=>els.length),0);
  await page.screenshot({path:'.audit.local/browser-smoke.png',fullPage:true});
  await click('.modal-open .modal-x');
+ // An open tab can request a module from the previous deployment.
+ const recoveryPage = await browser.newPage();
+ try {
+  let adminRequests = 0;
+  await recoveryPage.setRequestInterception(true);
+  recoveryPage.on('request', request => {
+   const address = request.url();
+   if (address.startsWith('https://qa.supabase.co/')) return request.respond({status:200,contentType:'application/json',body:JSON.stringify(user)});
+   if (!address.startsWith(url) && !address.startsWith('data:')) return request.abort();
+   if (/\/assets\/AdminModule-[^/]+\.js$/.test(address) && ++adminRequests === 1) {
+    return request.respond({status:404,contentType:'text/html',body:'<html>Obsolete asset</html>'});
+   }
+   return request.continue();
+  });
+  await recoveryPage.goto(url,{waitUntil:'networkidle0'});
+  await recoveryPage.waitForFunction(()=>window.App?.Auth?.user?.id && getComputedStyle(document.querySelector('#login-overlay')).display==='none');
+  assert.equal(adminRequests,0);
+  await recoveryPage.locator('#btn-admin').click();
+  await recoveryPage.waitForSelector('#modal-admin-main.modal-open #adm-btn-nueva-cuenta',{timeout:8000});
+  assert.equal(adminRequests,2);
+  assert.equal(await recoveryPage.$('.toast-error'),null);
+ } finally { await recoveryPage.close(); }
  await page.setViewport({width:390,height:844});
  await page.waitForFunction(()=>Math.abs(document.querySelector('.main-wrapper').getBoundingClientRect().left)<1);
  await page.waitForFunction(()=>{const button=document.querySelector('#mobile-modules'),r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});

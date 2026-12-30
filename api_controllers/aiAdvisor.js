@@ -7,8 +7,14 @@ import { getSupabaseClient } from '../api_lib/supabase.js';
 import { getDynamicGeminiFlashModels, DEFAULT_FLASH_MODELS } from '../api_lib/gemini.js';
 import XLSX from 'xlsx';
 
+const TIMEOUT_MESSAGE = 'FluxoAI tardó demasiado en responder. Volvé a intentar con el mismo mensaje.';
+const UNAVAILABLE_MESSAGE = 'FluxoAI no pudo generar una respuesta en este momento. Volvé a intentar en unos instantes.';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
+
+  // Leave time for authentication and the JSON response within the 60-second function limit.
+  const deadline = AbortSignal.timeout(45_000);
 
   try {
     const { 
@@ -59,7 +65,7 @@ export default async function handler(req, res) {
     };
 
     try {
-      const supabase = getSupabaseClient(req);
+      const supabase = getSupabaseClient(req, { signal: deadline });
       const userId = req.user?.id;
 
       if (userId) {
@@ -222,6 +228,7 @@ export default async function handler(req, res) {
         }
       }
     } catch (dbErr) {
+      if (deadline.aborted) return res.status(504).json({ success: false, error: TIMEOUT_MESSAGE });
       console.warn('[FluxoAI -> Context gathering notice]:', dbErr.message);
       return res.status(503).json({success:false,error:'No se pudo consultar tu información financiera.'});
     }
@@ -230,7 +237,7 @@ export default async function handler(req, res) {
     let marketContext = {dolarMEP:null,dolarCCL:null,dolarBlue:null,dolarOficial:null,riesgoPais:null,datosNoDisponibles:'No inferir tasas, inflación ni rendimientos sin una fuente fechada.'};
 
     try {
-      const respDolar = await fetch('https://dolarapi.com/v1/dolares', { signal: AbortSignal.timeout(3000) }).then(r => r.json()).catch(() => null);
+      const respDolar = await fetch('https://dolarapi.com/v1/dolares', { signal: AbortSignal.any([deadline, AbortSignal.timeout(3000)]) }).then(r => r.json()).catch(() => null);
       if (Array.isArray(respDolar)) {
         respDolar.forEach(d => {
           const k = d.casa?.toLowerCase();
@@ -402,51 +409,45 @@ FORMATO: Escribe con elegancia, precisión profesional en español y negritas de
       parts: userTextParts
     });
 
-    // 6. Descubrimiento dinámico de modelos soportados por la API Key
-    let geminiData = null;
-    let lastError = null;
+    const dynamicModels = await getDynamicGeminiFlashModels(apiKey, deadline);
+    const modelsToTry = [...new Set([process.env.GEMINI_MODEL, ...dynamicModels, ...DEFAULT_FLASH_MODELS])]
+      .filter(Boolean).slice(0, 3);
+    const body = JSON.stringify({ system_instruction: { parts: [{ text: systemPrompt }] }, contents });
 
-    try {
-      const dynamicModels = await getDynamicGeminiFlashModels(apiKey);
-      const modelsToTry = [
-        process.env.GEMINI_MODEL,
-        ...dynamicModels,
-        ...DEFAULT_FLASH_MODELS
-      ].filter((v, i, a) => v && a.indexOf(v) === i);
-
-      for (const model of modelsToTry) {
-        try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-          const resp = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              system_instruction: { parts: [{ text: systemPrompt }] },
-              contents: contents
-            })
-          });
-
-          if (resp.ok) {
-            geminiData = await resp.json();
-            break;
-          } else {
-            const errBody = await resp.json().catch(() => null);
-            lastError = errBody?.error?.message || `HTTP ${resp.status}`;
-            if (resp.status === 403) break;
-          }
-        } catch (callErr) {
-          lastError = callErr.message;
+    let replyText;
+    let timedOut = false;
+    for (const model of modelsToTry) {
+      if (deadline.aborted) break;
+      const attempt = AbortSignal.any([deadline, AbortSignal.timeout(18_000)]);
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body,
+          signal: attempt
+        });
+        if (!response.ok) {
+          console.warn('[FluxoAI] El modelo respondió con un error', model, response.status);
+          if (response.status === 401 || response.status === 403) break;
+          continue;
         }
+        const result = await response.json();
+        replyText = result.candidates?.[0]?.content?.parts
+          ?.filter(part => !part.thought && typeof part.text === 'string')
+          .map(part => part.text).join('').trim();
+        if (replyText) break;
+      } catch (error) {
+        timedOut ||= attempt.aborted || ['AbortError', 'TimeoutError'].includes(error.name);
+        console.warn('[FluxoAI] Falló la consulta al modelo', model, error.name);
       }
-    } catch (listErr) {
-      lastError = listErr.message;
     }
-
-    if (!geminiData) {
-      throw new Error(`FluxoAI Error: ${lastError || 'No se pudo contactar el modelo de IA'}`);
+    if (!replyText) {
+      const exceeded = timedOut || deadline.aborted;
+      return res.status(exceeded ? 504 : 503).json({
+        success: false, error: exceeded ? TIMEOUT_MESSAGE : UNAVAILABLE_MESSAGE
+      });
     }
-
-    const replyText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || 'No pude generar una recomendación en este momento.';
 
     return res.status(200).json({
       success: true,
