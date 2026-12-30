@@ -2,12 +2,12 @@ import { includeTestingTransfers, openAccountTransfer } from '../core/AccountTra
 import { cardMonthSummary, assessCardLimit } from '../../shared/card-month.js';
 import { mountSpendingLimits, renderCategoryObjectives } from '../core/SpendingLimits.js';
 import { readSetting, saveSetting } from '../core/FinancialSettings.js';
-import { financialKind } from '../../shared/financial-model.js';
+import { financialKind, rollingMonths } from '../../shared/financial-model.js';
 import { dashboardCurrencyView } from '../../shared/dashboard-currency.js';
 import { dashboardProjection } from '../../shared/dashboard-projection.js';
 import { chartFont } from '../core/DesignSystem.js';
 import { operationInfo, operationBadge, paymentStatus, togglePayment } from '../core/OperationPresentation.js';
-import { ChartFilters, monthKey, movementDimensions, filteredEvolution } from '../core/ChartFilters.js';
+import { ChartFilters, movementDimensions } from '../core/ChartFilters.js';
 'use strict';
 import Chart from 'chart.js/auto';
 /* ============================================================
@@ -35,7 +35,6 @@ export class DashboardModule extends BaseModule {
   #selectedMovMedio = 'ALL';
   #moneyFlowChartInstance = null;
   #categoriesDonutInstance = null;
-  #evolucionMode = 'ingresos_vs_gastos'; // 'ingresos_vs_gastos' | 'balance'
   #donutMetric = 'gastos'; // 'gastos' | 'ingresos'
   #ahorroTotal = 0;
   #inversionesTotal = 0;
@@ -43,9 +42,7 @@ export class DashboardModule extends BaseModule {
   #topeTC = null;
   #tcMonthSummary = null;
   #tcSummaryContext = null;
-  #evolucionMensual = [];
   #historyMovs = [];
-  #moneyFlowPeriod = '6M'; // '6M' | '12M' | 'YTD'
   #kpisData = {};
   #lastRender = null;
   #balanceDetail = null;
@@ -55,6 +52,8 @@ export class DashboardModule extends BaseModule {
   #guideUser = null;
   #guideVisible = false;
   #mobileMedia = window.matchMedia("(max-width: 767px)");
+  #desktopMedia = window.matchMedia("(min-width: 1201px)");
+  #desktopChanged = () => this.#showFirstUseGuide();
   #mobileChanged = () => { this.#showFirstUseGuide(); this.#renderMovimientos(); };
 
   get movData() { return this.#movData; }
@@ -65,11 +64,13 @@ export class DashboardModule extends BaseModule {
     this._buildVista();
     this._bindListeners();
     this._subscribeEvents();
+    this.#desktopMedia.addEventListener('change', this.#desktopChanged);
     this.#mobileMedia.addEventListener('change',this.#mobileChanged);
     App.log('DashboardModule', 'init', 'Dashboard unificado iniciado');
   }
 
   destruir() {
+    this.#desktopMedia.removeEventListener('change', this.#desktopChanged);
     this.#mobileMedia.removeEventListener('change',this.#mobileChanged);
     this.#moneyFlowChartInstance?.destroy();
     this.#categoriesDonutInstance?.destroy();
@@ -338,11 +339,10 @@ export class DashboardModule extends BaseModule {
 
     this.#movData = view.rows;
     this.#historyMovs = view.historicalRows;
-    this.#evolucionMensual = view.history;
     this.#kpisData = kpis || {};
 
     // Calculate trends vs previous month from evolucionMensual
-    const hist = this.#evolucionMensual;
+    const hist = view.history;
     const currentMes = App.Store.mes;
     const currIdx = hist.findIndex(h => h.mes === currentMes);
     let prev = null;
@@ -501,24 +501,13 @@ export class DashboardModule extends BaseModule {
               <div class="finset-card-header">
                 <div class="finset-card-title-wrap">
                   <h3 class="finset-card-title">Flujo de Fondos</h3>
-                  <span class="finset-card-subtitle" id="dash-moneyflow-sub">Evolución histórica últimos 6 meses</span>
-                </div>
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <div class="fintech-pill-switch" id="dash-moneyflow-period">
-                    <button class="fintech-pill-btn active" data-period="6M">6M</button>
-                    <button class="fintech-pill-btn" data-period="12M">12M</button>
-                    <button class="fintech-pill-btn" data-period="YTD">Año actual</button>
-                  </div>
-                  <div class="fintech-pill-switch" id="dash-moneyflow-switch">
-                    <button class="fintech-pill-btn active" data-mode="ingresos_vs_gastos">Ingresos vs Gastos</button>
-                    <button class="fintech-pill-btn" data-mode="balance">Balance</button>
-                  </div>
+                  <span class="finset-card-subtitle">Disponibles del mes seleccionado y los próximos 3 meses*</span>
                 </div>
               </div>
               <div style="position:relative; width:100%; height:230px; margin: 4px 0;">
-                <canvas id="dash-moneyflow-canvas"></canvas>
+                <canvas id="dash-moneyflow-canvas" role="img" aria-label="Disponible por mes"></canvas>
               </div>
-              <div class="finset-chart-summary" id="dash-moneyflow-summary"></div>
+              <div class="finset-chart-summary">* Proyección según los registros de cada mes</div>
             </div>
 
             <!-- Right (40%): Top Categorías (FinSet Side-by-Side) -->
@@ -575,7 +564,7 @@ export class DashboardModule extends BaseModule {
 
                   <div class="dh-search-box" style="margin:0;">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    <input type="text" id="dash-mov-search" placeholder="Buscar..." class="finset-search-input" style="width:80px;">
+                    <input type="text" id="dash-mov-search" placeholder="Buscar movimientos" class="finset-search-input">
                   </div>
 
                   <select id="dash-mov-cat-filter" class="finset-select-sm" title="Filtrar por categoría">
@@ -796,26 +785,6 @@ export class DashboardModule extends BaseModule {
     // Tope TC widget modal
 
 
-    // Money Flow Period switch (6M / 12M / Año actual)
-    document.getElementById('dash-moneyflow-period')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#dash-moneyflow-period .fintech-pill-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.#moneyFlowPeriod = btn.dataset.period;
-        this.#renderMoneyFlowChart();
-      });
-    });
-
-    // Money Flow mode switch (Ingresos vs Gastos / Balance)
-    document.getElementById('dash-moneyflow-switch')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#dash-moneyflow-switch .fintech-pill-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.#evolucionMode = btn.dataset.mode;
-        this.#renderMoneyFlowChart();
-      });
-    });
-
     // Top Categories switch
     document.getElementById('dash-categories-switch')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -922,7 +891,7 @@ export class DashboardModule extends BaseModule {
     const guide=document.getElementById('dash-first-use-guide');
     const user=App.Auth?.user?.id;
     if(!guide||!user)return;
-    if(!this.#mobileMedia.matches){guide.hidden=true;return;}
+    if(!this.#mobileMedia.matches && !this.#desktopMedia.matches){guide.hidden=true;return;}
     if(this.#guideUser!==user){
       this.#guideUser=user;
       try{
@@ -1469,126 +1438,41 @@ export class DashboardModule extends BaseModule {
 
   #renderMoneyFlowChart() {
     const canvas = document.getElementById('dash-moneyflow-canvas');
-    if (!canvas) return;
-    let allHist = this.#evolucionMensual || [];
-    if (this.#cross.active) allHist = filteredEvolution(this.#cross.apply(this.#historyMovs, movementDimensions, ['mes']), allHist);
-    if (!allHist.length) return;
+    if (!canvas || !this.#balanceDetail) return;
 
-    const currentMes = App.Store.mes || new Date().toISOString().substring(0, 7);
-    const currentYear = currentMes.substring(0, 4);
-
-    // Filter data based on selected period
-    let filtered = [];
-    const currIdx = allHist.findIndex(h => h.mes === currentMes);
-
-    if (this.#moneyFlowPeriod === 'NEXT12') {
-      filtered = allHist.filter(h=>h.mes>=currentMes).slice(0,12);
-    } else if (this.#moneyFlowPeriod === 'YTD') {
-      filtered = allHist.filter(h => h.mes.startsWith(currentYear));
-      if (!filtered.length) filtered = allHist.slice(-6);
-    } else if (this.#moneyFlowPeriod === '12M') {
-      const endIdx = currIdx !== -1 ? currIdx + 1 : allHist.length;
-      filtered = allHist.slice(Math.max(0, endIdx - 12), endIdx);
-    } else { // '6M' default
-      const endIdx = currIdx !== -1 ? currIdx + 1 : allHist.length;
-      filtered = allHist.slice(Math.max(0, endIdx - 6), endIdx);
-    }
-
-    // Update subtitle
-    const subEl = document.getElementById('dash-moneyflow-sub');
-    if (subEl) {
-      if (this.#moneyFlowPeriod === 'NEXT12') {
-        subEl.textContent='Próximos 12 meses · solo compromisos y recurrencias registrados';
-      } else if (this.#moneyFlowPeriod === '6M') {
-        subEl.textContent = 'Evolución histórica últimos 6 meses';
-      } else if (this.#moneyFlowPeriod === '12M') {
-        subEl.textContent = 'Evolución histórica último año (12 meses)';
-      } else {
-        subEl.textContent = `Todo el año en curso (${currentYear}) con proyecciones`;
-      }
-    }
-
-    this.#moneyFlowChartInstance?.destroy();
-    const ctx = canvas.getContext('2d');
-    const isIngVsGas = this.#evolucionMode === 'ingresos_vs_gastos';
-    const labels = filtered.map(e => {
-      const lbl = App.Utils.formatearMes(e.mes);
-      return e.esProyectado ? `${lbl}*` : lbl;
+    const { mes, cuenta, currency, projection, view } = this.#balanceDetail;
+    const months = rollingMonths(mes, 4);
+    const plans = App.Store.preferencias?.financial_plans;
+    const available = months.map((month, index) => {
+      if (index === 0) return projection.projected;
+      const totals = view.history.find(item => item.mes === month);
+      return totals ? dashboardProjection(totals, plans?.[`${cuenta}:${currency}:${month}`]?.reserve).projected : null;
     });
 
-    let datasets = [];
-    if (isIngVsGas) {
-      datasets = [
-        {
-          label: 'Ingresos',
-          data: filtered.map(e => Math.round(e.ingresos || 0)),
-          backgroundColor: filtered.map(e => e.esProyectado ? 'rgba(16, 185, 129, 0.4)' : '#10B981'),
-          borderColor: filtered.map(e => e.esProyectado ? '#10B981' : 'transparent'),
-          borderWidth: filtered.map(e => e.esProyectado ? 1.5 : 0),
-          borderRadius: 6,
-          barPercentage: 0.65,
-          categoryPercentage: 0.8
-        },
-        {
-          label: 'Gastos',
-          data: filtered.map(e => Math.round(e.egresos || 0)),
-          backgroundColor: filtered.map(e => e.esProyectado ? 'rgba(29, 25, 93, 0.4)' : '#1D195D'),
-          borderColor: filtered.map(e => e.esProyectado ? '#1D195D' : 'transparent'),
-          borderWidth: filtered.map(e => e.esProyectado ? 1.5 : 0),
-          borderRadius: 6,
-          barPercentage: 0.65,
-          categoryPercentage: 0.8
-        }
-      ];
-    } else {
-      datasets = [
-        {
-          label: 'Balance Neto',
-          data: filtered.map(e => Math.round(e.balance || 0)),
-          backgroundColor: filtered.map(e => {
-            const isPos = (e.balance || 0) >= 0;
-            if (e.esProyectado) return isPos ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)';
-            return isPos ? '#10B981' : '#EF4444';
-          }),
-          borderColor: filtered.map(e => {
-            if (!e.esProyectado) return 'transparent';
-            return (e.balance || 0) >= 0 ? '#10B981' : '#EF4444';
-          }),
-          borderWidth: filtered.map(e => e.esProyectado ? 1.5 : 0),
-          borderRadius: 6,
-          barPercentage: 0.65,
-          categoryPercentage: 0.85
-        }
-      ];
-    }
-
-    this.#moneyFlowChartInstance = new Chart(ctx, {
+    this.#moneyFlowChartInstance?.destroy();
+    this.#moneyFlowChartInstance = new Chart(canvas, {
       type: 'bar',
-      data: { labels, datasets },
+      data: {
+        labels: months.map((month, index) => App.Utils.formatearMes(month) + (index ? '*' : '')),
+        datasets: [{
+          label: 'Disponible',
+          data: available,
+          backgroundColor: available.map((value, index) => value < 0
+            ? (index ? 'rgba(239, 68, 68, 0.45)' : '#EF4444')
+            : (index ? 'rgba(16, 185, 129, 0.45)' : '#10B981')),
+          borderRadius: 6,
+          barPercentage: 0.65
+        }]
+      },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          legend: {
-            display: isIngVsGas,
-            position: 'top',
-            align: 'end',
-            labels: {
-              boxWidth: 8,
-              boxHeight: 8,
-              usePointStyle: true,
-              pointStyle: 'circle',
-              font: chartFont,
-              color: '#4B5563'
-            }
-          },
+          legend: { display: false },
           tooltip: {
             callbacks: {
-              label: (context) => {
-                const item = filtered[context.dataIndex];
-                const proyTag = item?.esProyectado ? ' (Proyectado)' : '';
-                return ` ${context.dataset.label || ''}${proyTag}: ${this.#formatChartMoney(context.parsed.y)}`;
-              }
+              label: ({ dataIndex, parsed }) =>
+                (dataIndex ? 'Disponible proyectado: ' : 'Disponible: ') + this.#formatChartMoney(parsed.y)
             }
           }
         },
@@ -1602,29 +1486,15 @@ export class DashboardModule extends BaseModule {
             ticks: {
               font: chartFont,
               color: '#9CA3AF',
-              callback: (v) => '$ ' + (Math.abs(v) >= 1000000 ? (v / 1000000).toFixed(1) + 'M' : (v / 1000).toFixed(0) + 'k')
+              callback: value => new Intl.NumberFormat('es-AR', {
+                style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1
+              }).format(value)
             }
           }
         }
       }
     });
-    this.#cross.chart(this.#moneyFlowChartInstance, {dimension:'mes', values:filtered.map(m=>m.mes), types:isIngVsGas ? ['INGRESO','EGRESO'] : null});
-
-    // Update summary text
-    const summaryEl = document.getElementById('dash-moneyflow-summary');
-    if (summaryEl) {
-      const pastMonths = filtered.filter(e => !e.esProyectado);
-      const poolForAvg = pastMonths.length ? pastMonths : filtered;
-      const avgIng = poolForAvg.reduce((a, b) => a + (b.ingresos || 0), 0) / poolForAvg.length;
-      const avgGas = poolForAvg.reduce((a, b) => a + (b.egresos || 0), 0) / poolForAvg.length;
-      let summaryHtml = `
-        <span>Promedio mensual: Ingresos <strong>${this.#formatChartMoney(avgIng)}</strong> • Gastos <strong>${this.#formatChartMoney(avgGas)}</strong></span>
-      `;
-      if (filtered.some(e => e.esProyectado)) {
-        summaryHtml += `<span style="color:var(--texto-3); font-size:0.7rem; margin-left:auto;">* Meses proyectados</span>`;
-      }
-      summaryEl.innerHTML = summaryHtml;
-    }
+    this.#cross.chart(this.#moneyFlowChartInstance, { dimension: 'mes', values: months });
   }
 
   #renderTopCategoriesWidget() {

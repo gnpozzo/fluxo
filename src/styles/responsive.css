@@ -519,9 +519,6 @@ body { font-family: var(--font-ui); }
   #vista-dashboard #dash-widget-categories:not(.dash-category-chart-open) .fintech-donut-wrapper{display:none}
   #vista-dashboard .dash-chart-toggle{display:block;align-self:center;min-height:40px;border:0;background:transparent;color:var(--primary);font-size:12px;font-weight:650;cursor:pointer}
   #vista-dashboard #dash-widget-moneyflow .finset-card-header{gap:8px}
-  #vista-dashboard #dash-widget-moneyflow .finset-card-header>div:last-child{width:100%}
-  #vista-dashboard #dash-widget-moneyflow .fintech-pill-switch{max-width:100%}
-  #vista-dashboard #dash-widget-moneyflow .fintech-pill-btn{font-size:11px}
   .main-wrapper:has(#vista-dashboard.active) .app-header #topbar-btn-nuevo{border-radius:10px!important}
 }
 @media(min-width:375px) and (max-width:767px){
@@ -551,4 +548,84 @@ body { font-family: var(--font-ui); }
   #vista-dashboard .dash-preview-row .dh-row-date{color:var(--texto-2)}
   #vista-dashboard .dash-preview-row .dh-col-medio:empty{display:none}
   #vista-dashboard .dash-preview-row .dh-col-medio .btn-toggle-pago{min-height:34px;padding:3px 8px}
+}
+
+/* Desktop Resumen follows the mockup's two-column layout. */
+@media (min-width: 1201px) {
+  #vista-dashboard .finset-dashboard {
+    --panel-gap: 16px;
+    --panel-padding: 18px;
+    --panel-radius: 12px;
+    gap: var(--panel-gap);
+    max-width: 1152px;
+  }
+  #vista-dashboard #dash-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--panel-gap);
+    margin-bottom: 0;
+  }
+  #vista-dashboard #dash-saldo-card { border-color: var(--borde); justify-content: flex-start; gap: 4px; }
+  #vista-dashboard #dash-kpi-grid .finset-kpi-header { margin-bottom: 12px; }
+  #vista-dashboard .finset-kpi-card { box-shadow: none; }
+  #vista-dashboard .finset-kpi-card:hover { transform: none; }
+  #vista-dashboard .finset-kpi-value { text-align: left; }
+  #vista-dashboard .dash-available-line { justify-content: space-between; }
+
+  #vista-dashboard .ux-analytics-layout {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    margin-bottom: 0;
+  }
+  #vista-dashboard .ux-analytics-charts { display: contents; }
+  #vista-dashboard #dash-widget-movimientos { grid-area: 1 / 1; }
+  #vista-dashboard #dash-widget-categories { grid-area: 1 / 2; }
+  #vista-dashboard #dash-widget-moneyflow { grid-area: 2 / 1 / 3 / -1; }
+
+  #vista-dashboard .ux-summary-mov-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  #vista-dashboard .ux-summary-mov-header > #dash-account-transfer { grid-column: 2; }
+  #vista-dashboard .ux-summary-mov-header > #dash-btn-nuevo-movimiento { display: none; }
+  #vista-dashboard #dash-mov-badge {
+    background: transparent;
+    color: var(--texto);
+    padding: 0;
+    border: 0;
+  }
+  #vista-dashboard #dash-mov-badge .dh-badge-dot { display: none; }
+  #vista-dashboard .ux-summary-mov-header .dh-search-box {
+    order: -1;
+    flex: 1 1 150px;
+    min-width: 0;
+    border-radius: var(--r-full);
+  }
+  #vista-dashboard #dash-mov-search { width: 100% !important; min-width: 0; }
+  #vista-dashboard .ux-summary-mov-header .ux-filter-trigger { border-radius: var(--r-full); }
+
+  #vista-dashboard .dash-first-use-guide:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--borde);
+    border-radius: var(--panel-radius);
+    background: var(--primary-tint);
+  }
+  #vista-dashboard .dash-guide-heading { display: flex; align-items: center; gap: 8px; color: var(--primary); }
+  #vista-dashboard #dash-guide-close { display: none; }
+  #vista-dashboard .dash-first-use-guide p { flex: 1 1 240px; margin: 0; color: var(--texto-2); }
+  #vista-dashboard #dash-guide-ok {
+    min-height: 34px;
+    padding: 4px 14px;
+    border: 1px solid var(--borde);
+    border-radius: var(--r-full);
+    background: var(--superficie);
+    color: var(--texto);
+    cursor: pointer;
+  }
+
+  .main-wrapper:has(#vista-dashboard.active) .app-header { column-gap: 16px; }
+  .main-wrapper:has(#vista-dashboard.active) .app-header-left { flex: 0 0 auto; }
+  .main-wrapper:has(#vista-dashboard.active) .app-header-center { justify-content: flex-start; }
 }

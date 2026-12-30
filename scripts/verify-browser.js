@@ -268,8 +268,8 @@ try {
  await page.waitForFunction(()=>App.Store.globalCurrency==='USD');
  assert.equal(await page.$eval('#aho-btn-ars',el=>getComputedStyle(el.parentElement).display),'none');
  await click('#nav-btn-dashboard');
- await page.waitForSelector('#dash-btn-nuevo-movimiento');
- await click('#dash-btn-nuevo-movimiento');
+ await click('#topbar-btn-nuevo');
+ await click('[data-qa-action=egreso]');
  await page.waitForSelector('#modal-movimientos.modal-open');
  assert.equal(await page.$eval('#modal-movimientos select[name=moneda]',el=>el.value),'USD','new movement keeps explicit selected currency');
  await click('#modal-movimientos .modal-x');
@@ -280,7 +280,8 @@ try {
  await page.waitForNetworkIdle();await page.evaluate(async data=>{App.API.invalidateAll();const mod=await App.Modules.movimientos.load();mod._render(data);},fixtures.getDashboardData);
  const tableText=await page.$eval('#mov-tabla-wrap',el=>el.textContent);
  assert.ok(tableText.includes('INGRESO-USD')&&!tableText.includes('INGRESO-ARS'));
- await click('#dash-btn-nuevo-movimiento');
+ await click('#topbar-btn-nuevo');
+ await click('[data-qa-action=egreso]');
  await page.waitForSelector('#modal-movimientos.modal-open');
  await click('#btn-modo-monto-pct');
  await page.waitForFunction(()=>document.querySelector('#modal-movimientos input[name=importe]').value==='25.00');
@@ -335,8 +336,10 @@ try {
  await click('#pill-ars');
  const movement=(id,cat,mes,importe,tipo='EGRESO')=>({id_movimiento:id,id_cuenta_principal:'QA',categoria_nombre:cat,fecha:mes+'-05',importe,tipo_mov:tipo,moneda:'ARS',descripcion:id});
  const current=[movement('VIVIENDA-OCT','Vivienda','2026-10',100),movement('COMIDA-OCT','Comida','2026-10',50),movement('SUELDO-OCT','Sueldo','2026-10',500,'INGRESO')];
- const historical=[movement('VIVIENDA-SEP','Vivienda','2026-09',40),movement('COMIDA-SEP','Comida','2026-09',10),...current];
- const evolution=[{mes:'2026-09',ingresos:0,egresos:50,balance:-50},{mes:'2026-10',ingresos:500,egresos:150,balance:350}];
+ const historical=[movement('VIVIENDA-SEP','Vivienda','2026-09',40),movement('COMIDA-SEP','Comida','2026-09',10),...current,movement('VIVIENDA-NOV','Vivienda','2026-11',60)];
+ const evolution=[{mes:'2026-09',ingresos:0,egresos:50,balance:-50},{mes:'2026-10',ingresos:500,egresos:150,balance:350},
+  {mes:'2026-11',egresos:60,resultado:-60,disponible:-90,ahorroPendiente:20,ahorroPrevisto:20},
+  {mes:'2026-12',disponible:0},{mes:'2027-01',disponible:75},{mes:'2027-02',disponible:100}];
  const crossData={success:true,kpis:{ingresos:500,egresos:150,resultado:350},movimientos:current,movimientosHistoricos:historical,evolucionMensual:evolution,evolucionPorMoneda:{ARS:evolution},kpisPorMoneda:{ARS:{ingresos:500,egresos:150,resultado:350}}};
  fixtures.getDashboardData=crossData;
  const chartAsset=loaded.find(url=>url.includes('vendor_ui-'));
@@ -362,13 +365,11 @@ try {
   await page.waitForFunction(name=>document.querySelector('.vista-container.active')?.id==='vista-'+name && getComputedStyle(document.querySelector('.vista-container.active')).opacity==='1',{},name);
   await click('#'+legend+' [aria-label="Filtrar: Vivienda"]');
   let text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-OCT')&&!text.includes('COMIDA-OCT'),name+' category filters list');
-  assert.deepEqual((await readChart(bar)).datasets[1],[40,100],name+' category filters monthly bars');
+  assert.deepEqual((await readChart(bar)).datasets,[[350,-90,0,75]],name+' shows only monthly available funds for four months');
   await page.keyboard.down('Control');await click('#'+legend+' [aria-label="Filtrar: Comida"]');await page.keyboard.up('Control');
-  assert.deepEqual((await readChart(bar)).datasets[1],[50,150],name+' Ctrl adds category');
-  await canvasClick(bar,0,1);text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-SEP')&&!text.includes('VIVIENDA-OCT'),name+' month cascades');
-  await canvasClick(bar,1,1,'axis',true);text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-OCT')&&text.includes('VIVIENDA-SEP'),name+' Ctrl axis label adds month');
-  await click('#vista-'+name+' .chart-filter-status button:last-child');
-  await canvasClick(bar,0,0,'legend');assert.ok(!(await page.$eval('#'+list,el=>el.textContent)).includes('COMIDA-OCT'),name+' native legend filters list');
+  assert.ok((await page.$eval('#'+list,el=>el.textContent)).includes('COMIDA-OCT'),name+' Ctrl adds category');
+  await canvasClick(bar,1,0);text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-NOV')&&!text.includes('VIVIENDA-OCT'),name+' projected month filters the ledger');
+  await canvasClick(bar,0,0,'axis',true);text=await page.$eval('#'+list,el=>el.textContent);assert.ok(text.includes('VIVIENDA-OCT')&&text.includes('VIVIENDA-NOV'),name+' Ctrl axis label adds month');
   await click('#vista-'+name+' .chart-filter-status button:last-child');
  }
  await click('#tab-btn-tarjetas');
@@ -530,11 +531,11 @@ try {
  ]) {
   await click('#'+nav);await page.evaluate(async({name,data})=>{const mod=await App.Modules[name].load();mod._render(data);},{name,data});
   await page.waitForFunction(mainId=>{
-   const main=document.getElementById(mainId),charts=main.closest('.ux-analytics-layout').querySelector('.ux-analytics-charts');
+   const main=document.getElementById(mainId),charts=main.parentElement.querySelector(mainId==='dash-widget-movimientos'?'#dash-widget-categories':'.ux-analytics-charts');
    return Math.abs(main.getBoundingClientRect().height-charts.getBoundingClientRect().height)<2;
   },{},mainId);
   const style=await page.$eval('#'+mainId,el=>{
-   const a=el.getBoundingClientRect(),b=el.parentElement.querySelector('.ux-analytics-charts').getBoundingClientRect();
+   const a=el.getBoundingClientRect(),b=el.parentElement.querySelector(el.id==='dash-widget-movimientos'?'#dash-widget-categories':'.ux-analytics-charts').getBoundingClientRect();
    const title=el.querySelector('.dh-badge-title');
    return {left:a.left< b.left, title:getComputedStyle(title).fontSize,family:getComputedStyle(title).fontFamily};
   });assert.ok(style.left);assert.equal(style.title,'16px');assert.ok(style.family.includes('Inter'));
@@ -549,6 +550,14 @@ try {
  });assert.ok(Math.max(...edges)-Math.min(...edges)<2,'macro, category and row amounts share right edge: '+edges.join(', '));
  await page.focus('#dash-mov-list');await page.keyboard.press('End');
  await page.waitForFunction(()=>document.getElementById('dash-mov-list').scrollTop>0);
+ const summaryLayout = await page.evaluate(() => {
+  const [ledger, categories, funds] = ['movimientos', 'categories', 'moneyflow']
+   .map(name => document.getElementById('dash-widget-' + name).getBoundingClientRect());
+  return ledger.left < categories.left && Math.abs(ledger.top - categories.top) < 2
+   && funds.top >= Math.max(ledger.bottom, categories.bottom)
+   && Math.abs(funds.left - ledger.left) < 2 && Math.abs(funds.right - categories.right) < 2;
+ });
+ assert.ok(summaryLayout, 'desktop Resumen places the full-width funds chart below movements and categories');
  await page.screenshot({path:'.audit.local/ux-standard-desktop.png'});
  await page.setViewport({width:390,height:844});
  await page.waitForFunction(()=>document.querySelector('#app-sidebar').inert);
