@@ -1,9 +1,17 @@
+import { categoryIcon } from '../core/CategoryIcons.js';
+import { activeLedgerFilters, compareLedgerRows, filterLedger, isCardPayment, isCardRefund, ledgerDefaults, movementCategory, movementDate, movementPayment, openLedgerFilters } from '../core/DashboardLedger.js';
+import { addMonthsSafe } from '../../shared/finance.js';
+import { includeTestingTransfers, openAccountTransfer } from '../core/AccountTransfers.js';
+import { cardMonthSummary, assessCardLimit } from '../../shared/card-month.js';
+import { mountSpendingLimits, renderCategoryObjectives } from '../core/SpendingLimits.js';
 import { readSetting, saveSetting } from '../core/FinancialSettings.js';
-import { financialKind } from '../../shared/financial-model.js';
+import { financialKind, rollingMonths } from '../../shared/financial-model.js';
 import { dashboardCurrencyView } from '../../shared/dashboard-currency.js';
+import { dashboardProjection } from '../../shared/dashboard-projection.js';
 import { chartFont } from '../core/DesignSystem.js';
+import { renderCategoryBreakdown } from '../core/CategoryBreakdown.js';
 import { operationInfo, operationBadge, paymentStatus, togglePayment } from '../core/OperationPresentation.js';
-import { ChartFilters, monthKey, movementDimensions, filteredEvolution } from '../core/ChartFilters.js';
+import { ChartFilters, movementDimensions } from '../core/ChartFilters.js';
 'use strict';
 import Chart from 'chart.js/auto';
 /* ============================================================
@@ -15,7 +23,7 @@ import Chart from 'chart.js/auto';
 
 export class DashboardModule extends BaseModule {
 
-  #cross = new ChartFilters(() => { this.#renderMovimientos(); this.#renderMoneyFlowChart(); this.#renderTopCategoriesWidget(); this.#cross.status(document.getElementById(this.vistaId)); });
+  #cross = new ChartFilters(() => { this.#renderMovimientos(); this.#renderMoneyFlowChart(); this.#renderTopCategoriesWidget(); this.#cross.status(document.getElementById(this.vistaId)); if(this.#mobileMedia.matches&&this.#cross.active)document.getElementById('dash-widget-movimientos')?.scrollIntoView({block:'start',behavior:'smooth'}); });
   get moduleId() { return 'dashboard'; }
   get vistaId()  { return 'vista-dashboard'; }
 
@@ -25,24 +33,30 @@ export class DashboardModule extends BaseModule {
 
   #movData     = [];
   #viewMode = 'detail'; // 'portfolio' | 'detail'
-  #movFilter = 'ALL'; // 'ALL' | 'INGRESO' | 'EGRESO'
   #movSearch = '';
-  #selectedMovCategoria = 'ALL';
-  #selectedMovMedio = 'ALL';
   #moneyFlowChartInstance = null;
-  #categoriesDonutInstance = null;
-  #evolucionMode = 'ingresos_vs_gastos'; // 'ingresos_vs_gastos' | 'balance'
-  #donutMetric = 'gastos'; // 'gastos' | 'ingresos'
   #ahorroTotal = 0;
   #inversionesTotal = 0;
   #metaAhorro = null;
   #topeTC = null;
-  #tcConsumosSubtotal = 0;
-  #evolucionMensual = [];
+  #tcMonthSummary = null;
+  #tcSummaryContext = null;
   #historyMovs = [];
-  #moneyFlowPeriod = '6M'; // '6M' | '12M' | 'YTD'
   #kpisData = {};
   #lastRender = null;
+  #balanceDetail = null;
+  #balanceModal = null;
+  #ledgerFilters = { ...ledgerDefaults };
+  #ledgerExpanded = false;
+  #flowOffset = 0;
+  #flowComparison = false;
+  #mobileContext = null;
+  #guideUser = null;
+  #guideVisible = false;
+  #mobileMedia = window.matchMedia("(max-width: 767px)");
+  #desktopMedia = window.matchMedia("(min-width: 1201px)");
+  #desktopChanged = () => this.#showFirstUseGuide();
+  #mobileChanged = () => { this.#showFirstUseGuide(); this.#renderMovimientos(); };
 
   get movData() { return this.#movData; }
 
@@ -52,12 +66,15 @@ export class DashboardModule extends BaseModule {
     this._buildVista();
     this._bindListeners();
     this._subscribeEvents();
+    this.#desktopMedia.addEventListener('change', this.#desktopChanged);
+    this.#mobileMedia.addEventListener('change',this.#mobileChanged);
     App.log('DashboardModule', 'init', 'Dashboard unificado iniciado');
   }
 
   destruir() {
+    this.#desktopMedia.removeEventListener('change', this.#desktopChanged);
+    this.#mobileMedia.removeEventListener('change',this.#mobileChanged);
     this.#moneyFlowChartInstance?.destroy();
-    this.#categoriesDonutInstance?.destroy();
     super.destruir();
   }
 
@@ -272,13 +289,21 @@ export class DashboardModule extends BaseModule {
     this.#cross.resetContext([App.Store.cuenta, App.Store.mes, App.Store.globalCurrency].join(':'));
     this.#cross.status(document.getElementById(this.vistaId));
     if (!data?.success) return;
+    const mobileContext=[App.Auth?.user?.id,App.Store.cuenta,App.Store.mes,App.Store.globalCurrency].join(':');
+    if(this.#mobileContext!==mobileContext){this.#mobileContext=mobileContext;this.#ledgerExpanded=false;this.#flowOffset=0;this.#ledgerFilters={...this.#ledgerFilters,category:'ALL',payment:'ALL'};}
+    this.#showFirstUseGuide();
 
+    const originalData=data;
+    data=includeTestingTransfers(data);
+    const transferButton=document.getElementById('dash-account-transfer');
+    if(transferButton){transferButton.hidden=!data.accountTransferMode||App.Store.cuentas.filter(a=>a.activa!==false).length<2;transferButton.disabled=!data.accountTransferMode;}
     const currency = App.Store.globalCurrency || 'ARS';
     const format=value=>App.Utils.formatearMonedaNativa(value,currency);
     const quote = App.Store.officialQuote;
     const view = dashboardCurrencyView(data, currency, quote?.rate);
     const kpis = { ...view.kpis, egresos: -view.kpis.egresos };
-    this.#lastRender = { cuenta: App.Store.cuenta, mes: App.Store.mes, data };
+    mountSpendingLimits(document.getElementById(this.vistaId), view.rows, view.usdCardTotal>0 && view.convertedCount===0);
+    this.#lastRender = { cuenta: App.Store.cuenta, mes: App.Store.mes, data:originalData };
 
     const saldoValEl = document.getElementById('dash-saldo-val');
     const convValEl = document.getElementById('dash-conversion-val');
@@ -289,24 +314,23 @@ export class DashboardModule extends BaseModule {
     const breakdownIngresosEl = document.getElementById('dash-breakdown-ingresos');
     const breakdownEgresosEl = document.getElementById('dash-breakdown-egresos');
 
+    const plan = App.Store.preferencias?.financial_plans?.[`${App.Store.cuenta}:${currency}:${App.Store.mes}`];
+    const projection = dashboardProjection(kpis, plan?.reserve);
     if (saldoValEl) {
-      saldoValEl.textContent = format(kpis.disponible ?? kpis.resultado);
-      saldoValEl.classList.toggle('negativo', (kpis.disponible ?? kpis.resultado) < 0);
+      saldoValEl.textContent = format(projection.projected);
+      saldoValEl.classList.toggle('negativo', projection.projected < 0);
     }
+    const deficit=document.getElementById('dash-balance-deficit');
+    if(deficit){deficit.dataset.deficit=String(projection.projected<0);deficit.hidden=projection.projected>=0||document.getElementById('btn-toggle-privacy')?.getAttribute('aria-pressed')==='true';}
 
     if (convValEl) {
-      const stamp = quote?.date || '';
-      const date = stamp ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(stamp) ? stamp + 'T12:00:00Z' : stamp) : null;
-      const dateLabel = date && !Number.isNaN(date.getTime())
-        ? ' al ' + date.toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Cordoba' }) : '';
-      const usdLabel = App.Utils.formatearMonedaNativa(view.usdCardTotal, 'USD');
-      const fxNote = !view.usdCardTotal ? '' : view.convertedCount && quote
-        ? ` · Tarjeta USD: ${usdLabel} ≈ ${format(view.convertedCardTotal)} incluidos (oficial venta ${format(quote.rate)}${dateLabel})`
-        : ` · Sin cotización oficial: no incluye ${usdLabel} de tarjeta`;
-      convValEl.textContent = 'Apartado neto: ' + format(kpis.ahorroNeto ?? 0) + ' · Por apartar: ' + format(kpis.ahorroPendiente ?? 0)
-        + (kpis.reintegrosPendientes > 0 ? ' · Reintegros pendientes: −' + format(kpis.reintegrosPendientes) : '')
-        + fxNote;
+      convValEl.hidden = !projection.amount;
+      convValEl.textContent = projection.amount ? 'Ahorro previsto: ' + format(projection.amount) : '';
+      convValEl.classList.toggle('dashboard-saving-tag', projection.amount > 0);
     }
+    this.#balanceDetail={currency,kpis,projection,view,quote,cuenta:App.Store.cuenta,mes:App.Store.mes};
+    const info=document.getElementById('dash-balance-info');
+    if(info)info.disabled=document.getElementById('btn-toggle-privacy')?.getAttribute('aria-pressed')==='true';
     if (breakdownIngresosEl) {
       breakdownIngresosEl.textContent = format(kpis.ingresos);
     }
@@ -316,11 +340,10 @@ export class DashboardModule extends BaseModule {
 
     this.#movData = view.rows;
     this.#historyMovs = view.historicalRows;
-    this.#evolucionMensual = view.history;
     this.#kpisData = kpis || {};
 
     // Calculate trends vs previous month from evolucionMensual
-    const hist = this.#evolucionMensual;
+    const hist = view.history;
     const currentMes = App.Store.mes;
     const currIdx = hist.findIndex(h => h.mes === currentMes);
     let prev = null;
@@ -330,32 +353,17 @@ export class DashboardModule extends BaseModule {
       prev = hist[hist.length - 2];
     }
 
-    const balTrendEl = document.getElementById('dash-balance-trend');
-    if (balTrendEl) {
-      if (prev && typeof prev.balance === 'number' && prev.balance !== 0) {
-        const previous = prev.disponible ?? prev.balance;
-        const diff = (kpis.disponible ?? kpis.resultado ?? 0) - previous;
-        const pct = Math.abs(previous) > 0 ? Math.min(Math.abs((diff / previous) * 100), 999).toFixed(1) : 0;
-        const isUp = diff >= 0;
-        balTrendEl.className = `finset-trend-pill ${isUp ? 'trend-up' : 'trend-down'}`;
-        balTrendEl.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="${isUp ? '18 15 12 9 6 15' : '6 9 12 15 18 9'}"/></svg><span>${isUp ? '+' : '-'}${pct}%</span>`;
-      } else {
-        balTrendEl.className = 'finset-trend-pill trend-up';
-        balTrendEl.innerHTML = '<span>Neto</span>';
-      }
-    }
-
     const ingTrendEl = document.getElementById('dash-ingresos-trend');
     if (ingTrendEl) {
       if (prev && prev.ingresos > 0) {
         const diff = (kpis.ingresos || 0) - prev.ingresos;
         const pct = Math.min(Math.abs((diff / prev.ingresos) * 100), 999).toFixed(1);
         const isUp = diff >= 0;
+        ingTrendEl.hidden=false;ingTrendEl.title='Respecto del mes anterior';
         ingTrendEl.className = `finset-trend-pill ${isUp ? 'trend-up' : 'trend-down'}`;
         ingTrendEl.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="${isUp ? '18 15 12 9 6 15' : '6 9 12 15 18 9'}"/></svg><span>${isUp ? '+' : '-'}${pct}%</span>`;
       } else {
-        ingTrendEl.className = 'finset-trend-pill trend-up';
-        ingTrendEl.innerHTML = '<span>Ingresos</span>';
+        ingTrendEl.hidden=true;ingTrendEl.textContent='';
       }
     }
 
@@ -365,11 +373,11 @@ export class DashboardModule extends BaseModule {
         const diff = Math.abs(kpis.egresos || 0) - prev.egresos;
         const pct = Math.min(Math.abs((diff / prev.egresos) * 100), 999).toFixed(1);
         const spentMore = diff > 0;
+        gasTrendEl.hidden=false;gasTrendEl.title='Respecto del mes anterior';
         gasTrendEl.className = `finset-trend-pill ${spentMore ? 'trend-down' : 'trend-up'}`;
         gasTrendEl.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="${spentMore ? '6 9 12 15 18 9' : '18 15 12 9 6 15'}"/></svg><span>${spentMore ? '+' : '-'}${pct}%</span>`;
       } else {
-        gasTrendEl.className = 'finset-trend-pill trend-neutral';
-        gasTrendEl.innerHTML = '<span>Gastos</span>';
+        gasTrendEl.hidden=true;gasTrendEl.textContent='';
       }
     }
 
@@ -379,7 +387,6 @@ export class DashboardModule extends BaseModule {
     this.#renderMovimientos();
     this.#updateMetaKpi();
     this.#updateTcLimitKpi();
-    this.#updateBalanceGoalProgress();
     document.querySelector('.planning-panel')?.dispatchEvent(new Event('planning:refresh'));
   }
 
@@ -407,6 +414,11 @@ export class DashboardModule extends BaseModule {
 
         <div class="finset-dashboard">
 
+          <aside id="dash-first-use-guide" class="dash-first-use-guide" hidden aria-label="Guía de primer ingreso">
+            <div class="dash-guide-heading"><span class="dash-guide-mark">${App.Icons.get('compass', 'icon-sm')}</span><strong>Primer ingreso a Fluxo</strong><button type="button" id="dash-guide-close" aria-label="Cerrar guía">${App.Icons.get('close', 'icon-sm')}</button></div>
+            <p>Revisá tu disponible, buscá movimientos y tocá una categoría para ver sus gastos.</p>
+            <button type="button" id="dash-guide-ok">Entendido</button>
+          </aside>
           <!-- ═══ ROW 1: 4 TOP KPI CARDS ═══ -->
           <div class="finset-kpi-row" id="dash-kpi-grid">
 
@@ -417,10 +429,11 @@ export class DashboardModule extends BaseModule {
                   <div class="finset-kpi-icon icon-navy">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
                   </div>
-                  <span class="finset-kpi-title">Te queda según lo cargado</span>
+                  <span class="finset-kpi-title">Disponible proyectado</span>
+                  <button type="button" class="dash-balance-info" id="dash-balance-info" aria-label="Cómo se calcula el disponible" title="Cómo se calcula" disabled>${App.Icons.get('info', 'icon-sm')}</button>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
-                  <button class="fhc-visibility-btn" id="btn-toggle-privacy" title="Ocultar/Mostrar saldo" aria-label="Alternar privacidad">
+                  <button class="fhc-visibility-btn" id="btn-toggle-privacy" title="Ocultar/Mostrar saldo" aria-label="Alternar privacidad" aria-pressed="false">
                     <svg id="icon-eye-open" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                     <svg id="icon-eye-closed" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                   </button>
@@ -429,19 +442,8 @@ export class DashboardModule extends BaseModule {
                   </button>
                 </div>
               </div>
-              <div class="finset-kpi-value" id="dash-saldo-val">$ 0,00</div>
-              <span class="finset-kpi-subtext" id="dash-conversion-val">Disponible después de apartar el ahorro</span>
-              <div class="finset-goal-progress-wrap" id="dash-balance-goal-progress-wrap" style="margin: 6px 0 8px; cursor: pointer;" title="Configurar objetivo de ahorro / margen libre mensual">
-                <div class="finset-goal-progress-bar">
-                  <div class="finset-goal-progress-fill" id="dash-balance-goal-progress-fill" style="width: 0%; background: var(--verde);"></div>
-                </div>
-              </div>
-              <div class="finset-kpi-footer" id="dash-balance-footer-wrap" style="cursor: pointer;" title="Configurar objetivo de ahorro / margen libre mensual">
-                <span class="finset-kpi-subtext" id="dash-balance-goal-sub">Objetivo libre: —</span>
-                <span class="finset-trend-pill trend-up" id="dash-balance-trend">
-                  <span>Neto</span>
-                </span>
-              </div>
+              <div class="dash-available-line"><div class="finset-kpi-value" id="dash-saldo-val">$ 0,00</div><span id="dash-balance-deficit" hidden class="dash-balance-deficit">Déficit</span></div>
+              <span class="finset-kpi-subtext" id="dash-conversion-val" hidden></span>
             </div>
 
             <!-- Card 2: Ingresos Totales -->
@@ -451,7 +453,7 @@ export class DashboardModule extends BaseModule {
                   <div class="finset-kpi-icon icon-green">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
                   </div>
-                  <span class="finset-kpi-title">Ingresos Totales</span>
+                  <span class="finset-kpi-title">Ingresos</span>
                 </div>
                 <button class="finset-arrow-btn" id="btn-expand-ingresos" title="Filtrar ingresos">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
@@ -473,7 +475,7 @@ export class DashboardModule extends BaseModule {
                   <div class="finset-kpi-icon icon-red">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg>
                   </div>
-                  <span class="finset-kpi-title">Gastos Totales</span>
+                  <span class="finset-kpi-title">Gastos</span>
                 </div>
                 <button class="finset-arrow-btn" id="btn-expand-gastos" title="Filtrar gastos">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
@@ -486,6 +488,8 @@ export class DashboardModule extends BaseModule {
                   <span>Gastos</span>
                 </span>
               </div>
+              <button type="button" id="dash-spending-objectives-edit" class="spending-objectives-link">Objetivos de gastos</button>
+              <div id="dash-spending-limits" class="spending-objective-inline" hidden></div>
             </div>
 
           </div>
@@ -498,24 +502,23 @@ export class DashboardModule extends BaseModule {
               <div class="finset-card-header">
                 <div class="finset-card-title-wrap">
                   <h3 class="finset-card-title">Flujo de Fondos</h3>
-                  <span class="finset-card-subtitle" id="dash-moneyflow-sub">Evolución histórica últimos 6 meses</span>
+                  <span class="finset-card-subtitle" id="dash-flow-range" aria-live="polite"></span>
                 </div>
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <div class="fintech-pill-switch" id="dash-moneyflow-period">
-                    <button class="fintech-pill-btn active" data-period="6M">6M</button>
-                    <button class="fintech-pill-btn" data-period="12M">12M</button>
-                    <button class="fintech-pill-btn" data-period="YTD">Año actual</button>
+                <div class="dash-flow-controls">
+                  <div class="fintech-pill-switch" role="group" aria-label="Vista del flujo de fondos">
+                    <button type="button" class="fintech-pill-btn active" id="dash-flow-available" aria-pressed="true">${App.Icons.get('wallet', 'icon-sm')} Disponible</button>
+                    <button type="button" class="fintech-pill-btn" id="dash-flow-comparison" aria-pressed="false">${App.Icons.get('barChart', 'icon-sm')} Ingresos y gastos</button>
                   </div>
-                  <div class="fintech-pill-switch" id="dash-moneyflow-switch">
-                    <button class="fintech-pill-btn active" data-mode="ingresos_vs_gastos">Ingresos vs Gastos</button>
-                    <button class="fintech-pill-btn" data-mode="balance">Balance</button>
+                  <div class="dash-flow-navigation" role="group" aria-label="Desplazar período">
+                    <button type="button" class="btn btn-outline btn-sm" id="dash-flow-prev" aria-label="Ver un mes anterior">${App.Icons.get('chevronLeft', 'icon-sm')}</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="dash-flow-next" aria-label="Ver un mes posterior">${App.Icons.get('chevronRight', 'icon-sm')}</button>
                   </div>
                 </div>
               </div>
               <div style="position:relative; width:100%; height:230px; margin: 4px 0;">
-                <canvas id="dash-moneyflow-canvas"></canvas>
+                <canvas id="dash-moneyflow-canvas" role="img" aria-label="Disponible por mes"></canvas>
               </div>
-              <div class="finset-chart-summary" id="dash-moneyflow-summary"></div>
+              <div class="finset-chart-summary" id="dash-flow-projection-note">* Proyección según los registros de cada mes</div>
             </div>
 
             <!-- Right (40%): Top Categorías (FinSet Side-by-Side) -->
@@ -523,27 +526,10 @@ export class DashboardModule extends BaseModule {
               <div class="finset-card-header">
                 <div class="finset-card-title-wrap">
                   <h3 class="finset-card-title">Top Categorías</h3>
-                  <span class="finset-card-subtitle" id="dash-categories-subtitle">Distribución de gastos</span>
-                </div>
-                <div class="fintech-pill-switch" id="dash-categories-switch">
-                  <button class="fintech-pill-btn active" data-metric="gastos">% Gastos</button>
-                  <button class="fintech-pill-btn" data-metric="ingresos">% Ingresos</button>
+                  <span class="finset-card-subtitle" id="dash-categories-subtitle">Tocá una categoría para filtrar</span>
                 </div>
               </div>
-
-              <div class="finset-categories-side-wrap">
-                <!-- Left: Categories list with % and amount -->
-                <div class="fintech-legend-list" id="dash-categories-legend" style="margin-top:0;"></div>
-
-                <!-- Right: Donut Chart with central total -->
-                <div class="fintech-donut-wrapper" style="height:180px; margin:0;">
-                  <canvas id="dash-categories-donut-canvas"></canvas>
-                  <div class="fintech-donut-center" id="dash-categories-donut-center">
-                    <span class="fintech-donut-center-label" id="dash-donut-center-label">Total Gastos</span>
-                    <span class="fintech-donut-center-val" id="dash-donut-center-val" style="font-size:1.05rem;">$ 0,00</span>
-                  </div>
-                </div>
-              </div>
+              <div class="fintech-legend-list category-breakdown" id="dash-categories-legend"></div>
             </div>
 
           </div>
@@ -557,32 +543,23 @@ export class DashboardModule extends BaseModule {
                 <div class="dh-drilldown-left" style="min-width:180px;">
                   <div class="dh-drilldown-badge badge-all" id="dash-mov-badge">
                     <span class="dh-badge-dot"></span>
-                    <span class="dh-badge-title" id="dash-mov-title">Todos los Movimientos</span>
+                    <span class="dh-badge-title" id="dash-mov-title">Movimientos</span>
                   </div>
                   <div class="dh-drilldown-summary" id="dash-mov-summary">—</div>
                 </div>
 
                 <div class="finset-card-actions dh-pills-row" style="margin-left:auto; gap:6px; align-items:center;">
-                  <div class="dh-filter-tabs" id="dash-mov-tabs">
-                    <button class="dh-tab-btn active" data-filter="ALL" id="dash-mov-tab-all">Todos</button>
-                    <button class="dh-tab-btn" data-filter="INGRESO" id="dash-mov-tab-ing">Ingresos</button>
-                    <button class="dh-tab-btn" data-filter="EGRESO" id="dash-mov-tab-egr">Gastos</button>
-                  </div>
-
                   <div class="dh-search-box" style="margin:0;">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    <input type="text" id="dash-mov-search" placeholder="Buscar..." class="finset-search-input" style="width:80px;">
+                    <input type="text" id="dash-mov-search" placeholder="Buscar por nombre, monto o categoría" class="finset-search-input">
                   </div>
 
-                  <select id="dash-mov-cat-filter" class="finset-select-sm" title="Filtrar por categoría">
-                    <option value="ALL">Categoría: Todas</option>
-                  </select>
-
-                  <select id="dash-mov-medio-filter" class="finset-select-sm" title="Filtrar por tipo de pago">
-                    <option value="ALL">Medio: Todos</option>
-                  </select>
+                  <button type="button" class="btn btn-outline btn-sm ux-filter-trigger" id="dash-ledger-filters" aria-haspopup="dialog">
+                    ${App.Icons.get('sliders', 'icon-sm')} Filtros <span class="dash-filter-count" hidden></span>
+                  </button>
                 </div>
               </div>
+
 
               <!-- Lista de movimientos -->
               <div class="dh-drilldown-list dh-side-main" id="dash-mov-list" style="margin-top:12px; max-height:510px; overflow-y:auto; padding-right:4px;">
@@ -632,9 +609,9 @@ export class DashboardModule extends BaseModule {
                   <div class="bc-footer" id="dash-tc-subtotal" style="font-family:'Inter',sans-serif;font-size:0.75rem;font-weight:600;color:var(--texto-2);margin-top:4px;">Subtotal: —</div>
 
                   <!-- Credit card limit tracking (Salud financiera) -->
-                  <div class="dash-tc-limit-wrap" id="dash-tc-limit-wrap" style="cursor:pointer;" title="Clic para configurar tu tope de tarjeta de crédito">
+                  <div class="dash-tc-limit-wrap" id="dash-tc-limit-wrap" hidden>
                     <div class="dash-tc-limit-header">
-                      <span style="color:var(--texto-3);font-size:0.73rem;">Tope TC (<strong id="dash-tc-limit-pct">25%</strong> de ingresos)</span>
+                      <span style="color:var(--texto-3);font-size:0.73rem;">Objetivo TC (<strong id="dash-tc-limit-pct">25%</strong> de ingresos)</span>
                       <span id="dash-tc-limit-status" style="font-weight:700;font-size:0.73rem;color:var(--verde);">En rango</span>
                     </div>
                     <div class="dash-tc-limit-bar-bg">
@@ -719,9 +696,13 @@ export class DashboardModule extends BaseModule {
   // --- SECCIÓN 4: LISTENERS ---
 
   _bindListeners() {
+    const dismissGuide=()=>{this.#guideVisible=false;const guide=document.getElementById('dash-first-use-guide');if(guide)guide.hidden=true;};
+    document.getElementById('dash-guide-close')?.addEventListener('click',dismissGuide);
+    document.getElementById('dash-guide-ok')?.addEventListener('click',dismissGuide);
+    document.getElementById('dash-balance-info')?.addEventListener('click',()=>this.#openBalanceDetail());
     // Privacy Toggle (Eye button)
     let isPrivacyActive = false;
-    document.getElementById('btn-toggle-privacy')?.addEventListener('click', () => {
+    document.getElementById('btn-toggle-privacy')?.addEventListener('click', (event) => {
       isPrivacyActive = !isPrivacyActive;
       const saldoValEl = document.getElementById('dash-saldo-val');
       const convValEl = document.getElementById('dash-conversion-val');
@@ -734,9 +715,15 @@ export class DashboardModule extends BaseModule {
       if (isPrivacyActive) {
         saldoValEl?.classList.add('privacy-masked');
         convValEl?.classList.add('privacy-masked');
+        document.getElementById('dash-balance-info').disabled=true;
+        document.getElementById('dash-balance-deficit').hidden=true;
+        event.currentTarget.setAttribute('aria-pressed','true');
       } else {
         saldoValEl?.classList.remove('privacy-masked');
         convValEl?.classList.remove('privacy-masked');
+        document.getElementById('dash-balance-info').disabled=!this.#balanceDetail;
+        const deficit=document.getElementById('dash-balance-deficit');deficit.hidden=deficit.dataset.deficit!=='true';
+        event.currentTarget.setAttribute('aria-pressed','false');
       }
     });
 
@@ -762,15 +749,6 @@ export class DashboardModule extends BaseModule {
       document.querySelector('[data-vista="vista-ahorro"]')?.click();
     });
 
-    // Balance Goal / Margen Libre modal
-    document.getElementById('dash-balance-goal-progress-wrap')?.addEventListener('click', () => {
-      this.#abrirModalMetaAhorro();
-    });
-    document.getElementById('dash-balance-footer-wrap')?.addEventListener('click', (e) => {
-      if (e.target.closest('#dash-balance-trend')) return;
-      this.#abrirModalMetaAhorro();
-    });
-
     // Objetivo de Ahorro modal (Card 4)
     document.getElementById('dash-kpi-card-meta')?.addEventListener('click', () => {
       this.#abrirModalMetaAhorro();
@@ -781,59 +759,26 @@ export class DashboardModule extends BaseModule {
     });
 
     // Tope TC widget modal
-    document.getElementById('dash-tc-limit-wrap')?.addEventListener('click', () => {
-      this.#abrirModalTopeTC();
-    });
 
-    // Money Flow Period switch (6M / 12M / Año actual)
-    document.getElementById('dash-moneyflow-period')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#dash-moneyflow-period .fintech-pill-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.#moneyFlowPeriod = btn.dataset.period;
+
+    document.getElementById('dash-mov-search')?.addEventListener('input', event => {
+      this.#movSearch = event.target.value;
+      this.#ledgerExpanded = false;
+      this.#renderMovimientos();
+    });
+    document.getElementById('dash-ledger-filters')?.addEventListener('click', () => this.#openLedgerFilters());
+    for (const [id, comparison] of [['dash-flow-available', false], ['dash-flow-comparison', true]]) {
+      document.getElementById(id)?.addEventListener('click', () => {
+        this.#flowComparison = comparison;
         this.#renderMoneyFlowChart();
       });
-    });
-
-    // Money Flow mode switch (Ingresos vs Gastos / Balance)
-    document.getElementById('dash-moneyflow-switch')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#dash-moneyflow-switch .fintech-pill-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.#evolucionMode = btn.dataset.mode;
+    }
+    for (const [id, step] of [['dash-flow-prev', -1], ['dash-flow-next', 1]]) {
+      document.getElementById(id)?.addEventListener('click', () => {
+        this.#flowOffset += step;
         this.#renderMoneyFlowChart();
       });
-    });
-
-    // Top Categories switch
-    document.getElementById('dash-categories-switch')?.querySelectorAll('.fintech-pill-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#dash-categories-switch .fintech-pill-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.#donutMetric = btn.dataset.metric;
-        this.#renderTopCategoriesWidget();
-      });
-    });
-
-    // Movimientos Tabs & Search
-    document.getElementById('dash-mov-tab-all')?.addEventListener('click', () => this.#setMovFilter('ALL'));
-    document.getElementById('dash-mov-tab-ing')?.addEventListener('click', () => this.#setMovFilter('INGRESO'));
-    document.getElementById('dash-mov-tab-egr')?.addEventListener('click', () => this.#setMovFilter('EGRESO'));
-
-    document.getElementById('dash-mov-search')?.addEventListener('input', (e) => {
-      this.#movSearch = e.target.value;
-      this.#renderMovimientos();
-    });
-
-    document.getElementById('dash-mov-cat-filter')?.addEventListener('change', (e) => {
-      this.#selectedMovCategoria = e.target.value;
-      this.#renderMovimientos();
-    });
-
-    document.getElementById('dash-mov-medio-filter')?.addEventListener('change', (e) => {
-      this.#selectedMovMedio = e.target.value;
-      this.#renderMovimientos();
-    });
+    }
 
     // Tarjetas carousel
     document.getElementById('dash-tc-prev')?.addEventListener('click', (e) => { e.stopPropagation(); this.#navigateTc(-1); });
@@ -871,6 +816,11 @@ export class DashboardModule extends BaseModule {
       if (last && App.Store.globalCurrency === 'ARS' && last.cuenta === App.Store.cuenta && last.mes === App.Store.mes)
         this._render(last.data);
     });
+    App.Events.on('store:preferencias-changed', () => {
+      const last = this.#lastRender;
+      if (last && last.cuenta === App.Store.cuenta && last.mes === App.Store.mes)
+        this._render(last.data);
+    });
     App.Events.on('store:moneda-changed', () => {
       this.cargar();
     });
@@ -880,7 +830,6 @@ export class DashboardModule extends BaseModule {
     App.Events.on('meta:updated', (meta) => {
       this.#metaAhorro = meta || this.#getMetaAhorro();
       this.#updateMetaKpi();
-      this.#updateBalanceGoalProgress();
     });
     App.Events.on('tope_tc:updated', (tope) => {
       this.#topeTC = tope || this.#getTopeTC();
@@ -898,7 +847,60 @@ export class DashboardModule extends BaseModule {
     return { fechaInicio, fechaFin };
   }
 
+  abrirTransferencia() {
+    const current=this.#lastRender;
+    if(current?.cuenta===App.Store.cuenta && current.mes===App.Store.mes && current.data.accountTransferMode)openAccountTransfer(current.data.accountTransferMode);
+  }
+
+  #showFirstUseGuide() {
+    const guide=document.getElementById('dash-first-use-guide');
+    const user=App.Auth?.user?.id;
+    if(!guide||!user)return;
+    if(!this.#mobileMedia.matches && !this.#desktopMedia.matches){guide.hidden=true;return;}
+    if(this.#guideUser!==user){
+      this.#guideUser=user;
+      try{
+        const key='fluxo-summary-first-use:'+user;
+        this.#guideVisible=!localStorage.getItem(key);
+        if(this.#guideVisible)localStorage.setItem(key,'1');
+      }catch{this.#guideVisible=true;}
+    }
+    guide.hidden=!this.#guideVisible;
+  }
+
+  #openBalanceDetail() {
+    const detail=this.#balanceDetail;
+    if(!detail || detail.cuenta!==App.Store.cuenta || detail.mes!==App.Store.mes || detail.currency!==App.Store.globalCurrency || document.getElementById('btn-toggle-privacy')?.getAttribute('aria-pressed')==='true')return;
+    const {currency,kpis,projection,view,quote}=detail;
+    const format=value=>App.Utils.formatearMonedaNativa(value,currency);
+    const lines=[
+      ['Ingresos',kpis.ingresos],
+      ['Gastos',kpis.egresos],
+      ...(kpis.transferenciasEntrantes?[['Transferencias recibidas',kpis.transferenciasEntrantes]]:[]),
+      ...(kpis.transferenciasSalientes?[['Transferencias enviadas',-kpis.transferenciasSalientes]]:[]),
+      ['Ahorro neto ya apartado',-projection.netSaved],
+      ['Ahorro que falta apartar',-projection.remaining],
+      ['Reintegros pendientes de cobro',-projection.pendingRefunds],
+    ];
+    const fx=!view.usdCardTotal?'':view.convertedCount&&quote?
+      'Tarjeta en USD incluida en gastos: '+App.Utils.formatearMonedaNativa(view.usdCardTotal,'USD')+' al dólar oficial de venta '+format(quote.rate)+(quote.date?' ('+String(quote.date).slice(0,10)+')':'')+'.':
+      'Falta cotización oficial; no incluye '+App.Utils.formatearMonedaNativa(view.usdCardTotal,'USD')+' de tarjeta.';
+    const account=App.Store.cuentas.find(a=>a.id_cuenta_principal===detail.cuenta)?.nombre || '';
+    const modal=this.#balanceModal ||= new App.Modal('modal-dash-balance-detail');
+    modal.open({titulo:'Cómo se calcula el disponible',size:'sm',confirmLabel:'',cancelLabel:'Cerrar',body:`
+      <p class="planning-note">${App.Utils.escapeHtml(account)} · ${App.Utils.escapeHtml(App.Utils.formatearMes(detail.mes))} · ${currency}</p>
+      <dl class="balance-detail-lines">${lines.map(([label,value])=>`<div><dt>${label}</dt><dd>${format(value)}</dd></div>`).join('')}
+      <div class="balance-detail-total"><dt>Disponible proyectado</dt><dd id="dash-calc-total">${format(projection.projected)}</dd></div></dl>
+      ${fx?`<p class="planning-note">${App.Utils.escapeHtml(fx)}</p>`:''}
+      <p class="planning-note">Es el disponible del mes según registros y ahorro previsto; no es el saldo de tu banco.</p>`});
+  }
+
   #mostrarKpiSkeletons() {
+    this.#balanceDetail=null;
+    const deficit=document.getElementById('dash-balance-deficit');if(deficit)deficit.hidden=true;
+    const info=document.getElementById('dash-balance-info');if(info)info.disabled=true;
+    const previousTag = document.getElementById('dash-conversion-val');
+    if (previousTag) {previousTag.textContent = '';previousTag.hidden=true;}
     const saldoValEl = document.getElementById('dash-saldo-val');
     const breakdownIngresosEl = document.getElementById('dash-breakdown-ingresos');
     const breakdownEgresosEl = document.getElementById('dash-breakdown-egresos');
@@ -910,6 +912,8 @@ export class DashboardModule extends BaseModule {
   // --- SECCIÓN 6: TARJETAS DE CRÉDITO ---
 
   async #loadTarjetas(cuenta, fechaInicio, fechaFin) {
+    const identity=App.Auth?.user?.id, mes=fechaInicio.slice(0,7);
+    const current=()=>App.Auth?.user?.id===identity && App.Store.cuenta===cuenta && App.Store.mes===mes;
     try {
       if (!window._appTarjetas || window._appTarjetas.length === 0) {
         try {
@@ -922,16 +926,17 @@ export class DashboardModule extends BaseModule {
         'api_getConsumosTC',
         [cuenta, fechaInicio, fechaFin],
         App.API.defaultTtl,
-        (fresh) => { if (fresh?.success) this.#renderTcCards(fresh); }
+        (fresh) => { if (current() && fresh?.success) this.#renderTcCards(fresh); }
       );
-      if (resp.data?.success) this.#renderTcCards(resp.data);
+      if (current() && resp.data?.success) this.#renderTcCards(resp.data);
     } catch (e) { App.error('Dashboard', '#loadTarjetas', e.message, e); }
   }
 
   #renderTcCards(data) {
     const allTarjetas = window._appTarjetas || [];
     // Only show tarjetas belonging to the current account
-    const tarjetas = allTarjetas.filter(t => t.id_cuenta_principal === App.Store.cuenta);
+    const latest=new Map((data.tarjetas||[]).map(t=>[String(t.id_tarjeta),t]));
+    const tarjetas = allTarjetas.filter(t => t.id_cuenta_principal === App.Store.cuenta).map(t=>({...t,...latest.get(String(t.id_tarjeta))}));
 
     // Build set of valid tarjeta IDs for this account
     const validTcIds = new Set(tarjetas.map(t => t.id_tarjeta));
@@ -960,24 +965,10 @@ export class DashboardModule extends BaseModule {
     });
     this._tcConsumos = consumosByTc;
 
-    // Si hay tarjetas con total oficial de resumen para este mes, calcular totales consolidados considerando eso
-    let totalConsolArs = 0;
-    let totalConsolUsd = 0;
-    tarjetas.forEach(t => {
-      const isDueInMonth = (t.fecha_vencimiento_actual && t.fecha_vencimiento_actual.substring(0, 7) === App.Store.mes) ||
-                           (t.fecha_cierre_actual && t.fecha_cierre_actual.substring(0, 7) === App.Store.mes);
-      const cardSub = consumosByTc[t.id_tarjeta];
-      const cardArs = (isDueInMonth && Number(t.total_resumen_ars || 0) > 0) ? Number(t.total_resumen_ars) : (cardSub?.total || 0);
-      const cardUsd = (isDueInMonth && Number(t.total_resumen_usd || 0) > 0) ? Number(t.total_resumen_usd) : (cardSub?.totalUsd || 0);
-      totalConsolArs += cardArs;
-      totalConsolUsd += cardUsd;
-    });
-
-    if (totalConsolArs > 0 || totalConsolUsd > 0) {
-      totalGlobal = totalConsolArs;
-      totalGlobalUsd = totalConsolUsd;
-    }
-
+    const summary=cardMonthSummary(tarjetas,data.consumos||[],App.Store.mes,null,App.Store.cuenta);
+    totalGlobal=summary.ARS.amount;totalGlobalUsd=summary.USD.amount;
+    this.#tcMonthSummary=summary;
+    this.#tcSummaryContext=JSON.stringify([App.Auth?.user?.id,App.Store.cuenta,App.Store.mes]);
     // Consolidated card at index 0
     const consolidadoCard = {
       isConsolidado: true,
@@ -992,7 +983,7 @@ export class DashboardModule extends BaseModule {
     };
 
     if (tarjetas.length > 0) {
-      this._tcList = [consolidadoCard, ...tarjetas];
+      this._tcList = [consolidadoCard, ...tarjetas.map(t=>({...t,totalArs:summary.ARS.entries.find(e=>e.id===t.id_tarjeta)?.amount??0,totalUsd:summary.USD.entries.find(e=>e.id===t.id_tarjeta)?.amount??0}))];
     } else {
       this._tcList = [];
     }
@@ -1001,15 +992,14 @@ export class DashboardModule extends BaseModule {
     // KPI total
     const totalEl = document.getElementById('dash-tc-total');
     if (totalEl) {
-      let tText = App.Utils.formatearMoneda(totalGlobal);
+      let tText = App.Utils.formatearMonedaNativa(totalGlobal,'ARS');
       if (totalGlobalUsd > 0) {
         tText += ` (+ USD ${totalGlobalUsd.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
       }
       totalEl.textContent = tText;
     }
 
-    const dolarOficial = App.Store.dolarOficial || 1535;
-    this.#tcConsumosSubtotal = totalGlobal + (totalGlobalUsd * dolarOficial);
+
     this.#updateTcLimitKpi();
 
     // Enable arrows if > 1 tarjeta (meaning consolidado + at least 1 tarjeta, or 2+ cards)
@@ -1051,9 +1041,8 @@ export class DashboardModule extends BaseModule {
     const tc = this._tcList?.[this._tcIndex];
     if (!tc) return;
 
-    const isArs = App.Store.globalCurrency !== 'USD';
-    const dolarOficial = App.Store.dolarOficial || 1535;
-
+    const native=App.Utils.formatearMonedaNativa;
+    const display=(ars,usd)=>native(ars,'ARS')+(usd!==0?' + '+native(usd,'USD'):'');
     const cardChip = `<div class="tc-card-chip"><div class="tc-card-chip-inner"></div></div>`;
     const contactlessWave = `<svg class="tc-card-contactless" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="display:block;">
       <path d="M5 8a9 9 0 0 1 0 8" opacity="0.3"/>
@@ -1066,14 +1055,7 @@ export class DashboardModule extends BaseModule {
       const subtotal = tc.totalArs || 0;
       const subtotalUsd = tc.totalUsd || 0;
 
-      let totalCardDisplay;
-      if (isArs) {
-        const totalConsolidado = subtotal + (subtotalUsd * dolarOficial);
-        totalCardDisplay = App.Utils.formatearMoneda(totalConsolidado);
-      } else {
-        const totalUsdConsolidado = subtotalUsd + (dolarOficial > 0 ? (subtotal / dolarOficial) : 0);
-        totalCardDisplay = `USD ${totalUsdConsolidado.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      }
+      const totalCardDisplay=display(subtotal,subtotalUsd);
 
       const cardHtml = `
         <div class="tc-card-pill" style="background:linear-gradient(135deg, #1D195D 0%, #0f0d36 100%); cursor:default; margin: 0 auto; user-select: none;">
@@ -1106,15 +1088,7 @@ export class DashboardModule extends BaseModule {
 
       const subtotalEl = document.getElementById('dash-tc-subtotal');
       if (subtotalEl) {
-        let txt = '';
-        if (subtotalUsd > 0) {
-          txt = `Total: ${App.Utils.formatearMoneda(subtotal)} + USD ${subtotalUsd.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
-          if (isArs) {
-            txt += ` (Oficial: $${dolarOficial.toLocaleString('es-AR')})`;
-          }
-        } else {
-          txt = `Total acumulado: ${App.Utils.formatearMoneda(subtotal)}`;
-        }
+        const txt='Total del mes: '+display(subtotal,subtotalUsd);
         subtotalEl.textContent = txt;
       }
       return;
@@ -1157,29 +1131,8 @@ export class DashboardModule extends BaseModule {
 
     const brandLogoHtml = getBrandLogoHtml(tc.red || rawMarca);
 
-    const cardData = this._tcConsumos?.[tc.id_tarjeta];
-    let subtotal = cardData?.total || 0;
-    let subtotalUsd = cardData?.totalUsd || 0;
-
-    const isDueInMonth = (tc.fecha_vencimiento_actual && tc.fecha_vencimiento_actual.substring(0, 7) === App.Store.mes) ||
-                         (tc.fecha_cierre_actual && tc.fecha_cierre_actual.substring(0, 7) === App.Store.mes);
-
-    if (isDueInMonth && Number(tc.total_resumen_ars || 0) > 0) {
-      subtotal = Number(tc.total_resumen_ars);
-      subtotalUsd = Number(tc.total_resumen_usd || 0);
-    } else if (subtotal === 0 && subtotalUsd === 0 && isDueInMonth) {
-      subtotal = Number(tc.total_resumen_ars || 0);
-      subtotalUsd = Number(tc.total_resumen_usd || 0);
-    }
-
-    let totalCardDisplay;
-    if (isArs) {
-      const totalConsolidado = subtotal + (subtotalUsd * dolarOficial);
-      totalCardDisplay = App.Utils.formatearMoneda(totalConsolidado);
-    } else {
-      const totalUsdConsolidado = subtotalUsd + (dolarOficial > 0 ? (subtotal / dolarOficial) : 0);
-      totalCardDisplay = `USD ${totalUsdConsolidado.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    }
+    const subtotal=tc.totalArs||0, subtotalUsd=tc.totalUsd||0;
+    const totalCardDisplay=display(subtotal,subtotalUsd);
 
     const cardHtml = `
       <div class="tc-card-pill" style="background:${gradient}; cursor:default; margin: 0 auto; user-select: none;">
@@ -1215,19 +1168,8 @@ export class DashboardModule extends BaseModule {
     // Show per-card subtotal footer with discrimination and due date
     const subtotalEl = document.getElementById('dash-tc-subtotal');
     if (subtotalEl) {
-      let txt = '';
-      if (subtotalUsd > 0) {
-        txt = `${App.Utils.formatearMoneda(subtotal)} + USD ${subtotalUsd.toLocaleString('es-AR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
-        if (isArs) {
-          txt += ` (Oficial: $${dolarOficial.toLocaleString('es-AR')})`;
-        }
-      } else {
-        txt = `Subtotal: ${App.Utils.formatearMoneda(subtotal)}`;
-      }
-      if (tc.fecha_vencimiento_actual) {
-        const vtoFormatted = tc.fecha_vencimiento_actual.split('-').reverse().join('/');
-        txt += ` • Vence ${vtoFormatted}`;
-      }
+      let txt=display(subtotal,subtotalUsd);
+      if (tc.fecha_vencimiento_actual?.slice(0,7)===App.Store.mes) txt+=' · Vence '+App.Utils.formatearFecha(tc.fecha_vencimiento_actual);
       subtotalEl.textContent = txt;
     }
   }
@@ -1316,41 +1258,6 @@ export class DashboardModule extends BaseModule {
     }
   }
 
-  #updateBalanceGoalProgress() {
-    const meta = this.#getMetaAhorro();
-    const saldoNeto = Number(this.#kpisData?.disponible ?? this.#kpisData?.resultado ?? 0);
-    const ingresos = Number(this.#kpisData?.ingresos ?? 0);
-
-    // Meta mensual libre: si el usuario fijó metaAhorroMensual o margenLibreMensual, usarlo; de lo contrario usar un objetivo sugerido (20% de ingresos o montoObjetivo mensualizado)
-    const targetMensual = Number(meta.margenLibreMensual) > 0
-      ? Number(meta.margenLibreMensual)
-      : (ingresos > 0 ? Math.round(ingresos * 0.20) : (Number(meta.montoObjetivo) > 0 ? Math.round(Number(meta.montoObjetivo) / 12) : 500000));
-
-    const fillEl = document.getElementById('dash-balance-goal-progress-fill');
-    const subEl = document.getElementById('dash-balance-goal-sub');
-    if (!fillEl || !subEl) return;
-
-    if (targetMensual <= 0) {
-      fillEl.style.width = '0%';
-      subEl.textContent = 'Objetivo libre: —';
-      return;
-    }
-
-    const pct = Math.max(0, Math.min(Math.round((saldoNeto / targetMensual) * 100), 100));
-    fillEl.style.width = `${pct}%`;
-
-    if (saldoNeto < 0) {
-      fillEl.style.background = 'var(--rojo, #ef4444)';
-      subEl.textContent = `Déficit vs meta: ${this.#formatChartMoney(targetMensual)}`;
-    } else if (pct >= 100) {
-      fillEl.style.background = 'var(--verde, #10b981)';
-      subEl.textContent = `🎯 100% de la meta mensual (${this.#formatChartMoney(targetMensual)})`;
-    } else {
-      fillEl.style.background = pct >= 50 ? 'var(--verde, #10b981)' : 'var(--amarillo, #f59e0b)';
-      subEl.textContent = `${pct}% de meta mensual (${this.#formatChartMoney(targetMensual)})`;
-    }
-  }
-
   #abrirModalMetaAhorro() {
     const meta = this.#getMetaAhorro();
     const modal = new App.Modal('modal-dash-meta-ahorro');
@@ -1368,17 +1275,9 @@ export class DashboardModule extends BaseModule {
           <label>Fondos para este objetivo<select class="input" name="idSubcuenta"><option value="">Ahorros del ámbito</option>${subcuentas.map(s=>`<option value="${App.Utils.escapeHtml(s.id_subcuenta)}" ${s.id_subcuenta===meta.idSubcuenta?'selected':''}>${App.Utils.escapeHtml(s.nombre)}</option>`).join('')}</select></label>
         </div>
         <div class="form-group">
-          <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Objetivo mensual de margen (${App.Store.globalCurrency || 'ARS'})</label>
-          <input class="input" type="number" name="margenLibreMensual" step="1000" min="0" value="${meta.margenLibreMensual || ''}" placeholder="Ej: 500000 (dejar vacío para calcular el 20% de tus ingresos)">
-          <span style="font-size:0.75rem; color:var(--texto-3); margin-top:4px;">Progreso mensual visualizado en la tarjeta de Te queda según lo cargado.</span>
-        </div>
-        <div class="form-group">
           <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Fecha límite acumulada (opcional)</label>
           <input class="input" type="date" name="fechaLimite" value="${meta.fechaLimite || ''}">
           <span style="font-size:0.75rem; color:var(--texto-3); margin-top:4px;">Dejar vacío si no tiene fecha de vencimiento (objetivo definitivo).</span>
-        </div>
-        <div style="background:var(--card-bg, #f8fafc); border:1px solid var(--borde); border-radius:10px; padding:12px; font-size:0.82rem; color:var(--texto-2);">
-          💡 <em>El progreso del Te queda según lo cargado mide cuánto te queda libre respecto a tu meta mensual. También puedes configurar metas reductoras por categoría interactuando con <strong>FluxoAI</strong>.</em>
         </div>
       </form>
     `;
@@ -1391,11 +1290,10 @@ export class DashboardModule extends BaseModule {
         const fd = new FormData(m.getForm());
         const titulo = (fd.get('titulo') || '').trim() || 'Objetivo de Ahorro';
         const montoObjetivo = Number(fd.get('montoObjetivo')) || 3000000;
-        const margenLibreMensual = fd.get('margenLibreMensual') ? Number(fd.get('margenLibreMensual')) : null;
+        const margenLibreMensual = meta.margenLibreMensual || null;
         const fechaLimite = fd.get('fechaLimite') || null;
 
         await this.#saveMetaAhorro({ titulo, montoObjetivo, margenLibreMensual, fechaLimite, idSubcuenta:fd.get('idSubcuenta')||null });
-        this.#updateBalanceGoalProgress();
         App.Toast.success('Objetivos financieros actualizados.');
         m.close();
       }
@@ -1408,47 +1306,24 @@ export class DashboardModule extends BaseModule {
   }
 
   #updateTcLimitKpi() {
-    const tope = this.#getTopeTC();
-    const ingresos = Number(this.#kpisData?.ingresos) || 0;
-    const tcTotal = Number(this.#tcConsumosSubtotal) || 0;
-
-    const pctEl = document.getElementById('dash-tc-limit-pct');
-    const statusEl = document.getElementById('dash-tc-limit-status');
-    const barEl = document.getElementById('dash-tc-limit-bar');
-    if (!statusEl || !barEl) return;
-
-    const topePct = Number(tope.topePorcentaje) || 25;
-    if (pctEl) pctEl.textContent = `${topePct}%`;
-
-    let actualPct = 0;
-    let ratio = 0;
-    if (ingresos > 0) {
-      actualPct = (tcTotal / ingresos) * 100;
-      ratio = actualPct / topePct;
-    }
-
-    const fillWidth = Math.min(Math.round(ratio * 100), 100);
-    barEl.style.width = `${fillWidth}%`;
-
-    barEl.classList.remove('status-ok', 'status-warn', 'status-danger');
-
-    if (ingresos <= 0) {
-      statusEl.textContent = `Sin base de ingresos`;
-      statusEl.style.color = 'var(--amarillo, #f59e0b)';
-      barEl.classList.add('status-warn');
-    } else if (ratio <= 0.8) {
-      statusEl.textContent = `En rango (${actualPct.toFixed(0)}% de ing.)`;
-      statusEl.style.color = 'var(--verde, #10b981)';
-      barEl.classList.add('status-ok');
-    } else if (ratio <= 1.0) {
-      statusEl.textContent = `Cerca del tope (${actualPct.toFixed(0)}% de ing.)`;
-      statusEl.style.color = 'var(--amarillo, #f59e0b)';
-      barEl.classList.add('status-warn');
-    } else {
-      statusEl.textContent = `⚠️ Superado (${actualPct.toFixed(0)}% de ing.)`;
-      statusEl.style.color = 'var(--rojo, #ef4444)';
-      barEl.classList.add('status-danger');
-    }
+    const stored=readSetting('tope_tc');
+    const goal=document.getElementById('dash-tc-limit-wrap');
+    const enabled=!!stored&&stored.enabled!==false&&Number(stored.topePorcentaje)>0;
+    if(goal)goal.hidden=!enabled;
+    if(!enabled)return;
+    const tope=stored;
+    const context=JSON.stringify([App.Auth?.user?.id,App.Store.cuenta,App.Store.mes]);
+    const current=this.#tcSummaryContext===context && this.#lastRender?.cuenta===App.Store.cuenta && this.#lastRender?.mes===App.Store.mes;
+    const result=assessCardLimit(this.#tcMonthSummary,current?this.#lastRender.data.movimientos:null,tope,App.Store.globalCurrency||'ARS',App.Store.officialQuote?.rate);
+    const pctEl=document.getElementById('dash-tc-limit-pct'),statusEl=document.getElementById('dash-tc-limit-status'),barEl=document.getElementById('dash-tc-limit-bar');
+    if(!statusEl||!barEl)return;
+    if(pctEl)pctEl.textContent=result.pct+'%';
+    const ratio=result.ratio,valid=ratio!=null;
+    const style=!valid||ratio>.8&&ratio<=1?'status-warn':ratio>1?'status-danger':'status-ok';
+    barEl.classList.remove('status-ok','status-warn','status-danger');barEl.classList.add(style);
+    barEl.style.width=valid?Math.round(Math.min(100,Math.max(0,ratio*100)))+'%':'0%';
+    statusEl.style.color=style==='status-danger'?'var(--rojo-text)':style==='status-ok'?'var(--verde-text)':'var(--amarillo-text)';
+    statusEl.textContent=valid?(ratio>1?'Objetivo superado':ratio>.8?'Cerca del objetivo':'En rango')+' ('+result.usedPct.toFixed(0)+'%)':result.reason==='no-quote'?'Falta cotización':result.reason==='no-income'?'Sin ingresos compatibles':'Sin evaluar';
   }
 
   #abrirModalTopeTC() {
@@ -1457,28 +1332,28 @@ export class DashboardModule extends BaseModule {
     const body = `
       <form id="form-tope-tc" style="display:flex; flex-direction:column; gap:14px;">
         <div class="form-group">
-          <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Tope de gasto con Tarjetas (% de tus ingresos mensuales)</label>
+          <label style="font-size:0.85rem; font-weight:600; color:var(--texto-2);">Objetivo de gastos con tarjetas (% de ingresos mensuales)</label>
           <div style="display:flex; align-items:center; gap:8px;">
             <input class="input" type="number" name="topePorcentaje" min="5" max="100" step="1" value="${tope.topePorcentaje || 25}" required style="width:120px;">
             <span style="font-size:0.95rem; font-weight:700; color:var(--texto);">%</span>
           </div>
-          <span style="font-size:0.75rem; color:var(--texto-3); margin-top:4px;">Límite personal de seguimiento; no determina por sí solo la capacidad de pago.</span>
+          <span style="font-size:0.75rem; color:var(--texto-3); margin-top:4px;">Referencia de presupuesto. No es el límite del banco.</span>
         </div>
         <div style="background:var(--card-bg, #f8fafc); border:1px solid var(--borde); border-radius:10px; padding:12px; font-size:0.82rem; color:var(--texto-2);">
-          💡 <em>FluxoAI te alertará automáticamente en el chat si tus consumos proyectados con tarjeta se acercan o superan este porcentaje para proteger tu liquidez.</em>
+          El cálculo usa la configuración de base y alcance del módulo Tarjetas. Podés cambiarlos desde ahí.
         </div>
       </form>
     `;
 
     modal.open({
-      titulo: 'Configurar Tope de Tarjeta de Crédito',
+      titulo: 'Objetivo de gastos con tarjetas',
       body,
-      confirmLabel: 'Guardar Tope',
+      confirmLabel: 'Guardar objetivo',
       onConfirm: async (m) => {
         const fd = new FormData(m.getForm());
         const topePorcentaje = Number(fd.get('topePorcentaje')) || 25;
-        await this.#saveTopeTC({ topePorcentaje, topeMonto: null });
-        App.Toast.success('Tope de tarjeta actualizado.');
+        await this.#saveTopeTC({ ...tope, topePorcentaje, topeMonto: null });
+        App.Toast.success('Objetivo de tarjetas actualizado.');
         m.close();
       }
     });
@@ -1528,126 +1403,58 @@ export class DashboardModule extends BaseModule {
 
   #renderMoneyFlowChart() {
     const canvas = document.getElementById('dash-moneyflow-canvas');
-    if (!canvas) return;
-    let allHist = this.#evolucionMensual || [];
-    if (this.#cross.active) allHist = filteredEvolution(this.#cross.apply(this.#historyMovs, movementDimensions, ['mes']), allHist);
-    if (!allHist.length) return;
+    if (!canvas || !this.#balanceDetail) return;
 
-    const currentMes = App.Store.mes || new Date().toISOString().substring(0, 7);
-    const currentYear = currentMes.substring(0, 4);
-
-    // Filter data based on selected period
-    let filtered = [];
-    const currIdx = allHist.findIndex(h => h.mes === currentMes);
-
-    if (this.#moneyFlowPeriod === 'NEXT12') {
-      filtered = allHist.filter(h=>h.mes>=currentMes).slice(0,12);
-    } else if (this.#moneyFlowPeriod === 'YTD') {
-      filtered = allHist.filter(h => h.mes.startsWith(currentYear));
-      if (!filtered.length) filtered = allHist.slice(-6);
-    } else if (this.#moneyFlowPeriod === '12M') {
-      const endIdx = currIdx !== -1 ? currIdx + 1 : allHist.length;
-      filtered = allHist.slice(Math.max(0, endIdx - 12), endIdx);
-    } else { // '6M' default
-      const endIdx = currIdx !== -1 ? currIdx + 1 : allHist.length;
-      filtered = allHist.slice(Math.max(0, endIdx - 6), endIdx);
-    }
-
-    // Update subtitle
-    const subEl = document.getElementById('dash-moneyflow-sub');
-    if (subEl) {
-      if (this.#moneyFlowPeriod === 'NEXT12') {
-        subEl.textContent='Próximos 12 meses · solo compromisos y recurrencias registrados';
-      } else if (this.#moneyFlowPeriod === '6M') {
-        subEl.textContent = 'Evolución histórica últimos 6 meses';
-      } else if (this.#moneyFlowPeriod === '12M') {
-        subEl.textContent = 'Evolución histórica último año (12 meses)';
-      } else {
-        subEl.textContent = `Todo el año en curso (${currentYear}) con proyecciones`;
-      }
-    }
-
-    this.#moneyFlowChartInstance?.destroy();
-    const ctx = canvas.getContext('2d');
-    const isIngVsGas = this.#evolucionMode === 'ingresos_vs_gastos';
-    const labels = filtered.map(e => {
-      const lbl = App.Utils.formatearMes(e.mes);
-      return e.esProyectado ? `${lbl}*` : lbl;
+    const { mes, cuenta, currency, projection, view } = this.#balanceDetail;
+    const start = addMonthsSafe(mes + '-01', this.#flowOffset - 2).toISOString().slice(0, 7);
+    const months = rollingMonths(start, 6);
+    const plans = App.Store.preferencias?.financial_plans;
+    const history = new Map(view.history.map(item => [item.mes, item]));
+    const totals = months.map(month => month === mes ? view.kpis : history.get(month));
+    const projected = months.map(month => history.get(month)?.esProyectado ?? (month > mes));
+    const available = months.map((month, index) => {
+      if (month === mes) return projection.projected;
+      const item = totals[index];
+      return item ? dashboardProjection(item, plans?.[`${cuenta}:${currency}:${month}`]?.reserve).projected : null;
     });
 
-    let datasets = [];
-    if (isIngVsGas) {
-      datasets = [
-        {
-          label: 'Ingresos',
-          data: filtered.map(e => Math.round(e.ingresos || 0)),
-          backgroundColor: filtered.map(e => e.esProyectado ? 'rgba(16, 185, 129, 0.4)' : '#10B981'),
-          borderColor: filtered.map(e => e.esProyectado ? '#10B981' : 'transparent'),
-          borderWidth: filtered.map(e => e.esProyectado ? 1.5 : 0),
-          borderRadius: 6,
-          barPercentage: 0.65,
-          categoryPercentage: 0.8
-        },
-        {
-          label: 'Gastos',
-          data: filtered.map(e => Math.round(e.egresos || 0)),
-          backgroundColor: filtered.map(e => e.esProyectado ? 'rgba(29, 25, 93, 0.4)' : '#1D195D'),
-          borderColor: filtered.map(e => e.esProyectado ? '#1D195D' : 'transparent'),
-          borderWidth: filtered.map(e => e.esProyectado ? 1.5 : 0),
-          borderRadius: 6,
-          barPercentage: 0.65,
-          categoryPercentage: 0.8
-        }
-      ];
-    } else {
-      datasets = [
-        {
-          label: 'Balance Neto',
-          data: filtered.map(e => Math.round(e.balance || 0)),
-          backgroundColor: filtered.map(e => {
-            const isPos = (e.balance || 0) >= 0;
-            if (e.esProyectado) return isPos ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)';
-            return isPos ? '#10B981' : '#EF4444';
-          }),
-          borderColor: filtered.map(e => {
-            if (!e.esProyectado) return 'transparent';
-            return (e.balance || 0) >= 0 ? '#10B981' : '#EF4444';
-          }),
-          borderWidth: filtered.map(e => e.esProyectado ? 1.5 : 0),
-          borderRadius: 6,
-          barPercentage: 0.65,
-          categoryPercentage: 0.85
-        }
-      ];
+    document.getElementById('dash-flow-prev').disabled = !view.history.length || start <= view.history[0].mes;
+    document.getElementById('dash-flow-next').disabled = !view.history.length || months.at(-1) >= view.history.at(-1).mes;
+    document.getElementById('dash-flow-range').textContent =
+      App.Utils.formatearMes(start) + ' – ' + App.Utils.formatearMes(months.at(-1));
+    for (const [id, selected] of [['dash-flow-available', !this.#flowComparison], ['dash-flow-comparison', this.#flowComparison]]) {
+      const button = document.getElementById(id);
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-pressed', String(selected));
     }
+    canvas.setAttribute('aria-label', this.#flowComparison ? 'Ingresos y gastos por mes' : 'Disponible por mes');
+    document.getElementById('dash-flow-projection-note').hidden = !projected.some(Boolean);
 
-    this.#moneyFlowChartInstance = new Chart(ctx, {
+    const bars = { borderRadius: 5, maxBarThickness: 48 };
+    const datasets = this.#flowComparison ? [
+      { ...bars, label: 'Ingresos', data: totals.map(item => item ? item.ingresos ?? 0 : null),
+        backgroundColor: projected.map(future => future ? '#99d9c4' : '#047857') },
+      { ...bars, label: 'Gastos', data: totals.map(item => item ? Math.abs(item.egresos ?? 0) : null),
+        backgroundColor: projected.map(future => future ? '#aaa7db' : '#1D195D') }
+    ] : [{
+      ...bars, label: 'Disponible', data: available,
+      backgroundColor: available.map((value, index) => value < 0
+        ? (projected[index] ? '#fca5a5' : '#be123c')
+        : (projected[index] ? '#99d9c4' : '#047857'))
+    }];
+    this.#moneyFlowChartInstance?.destroy();
+    this.#moneyFlowChartInstance = new Chart(canvas, {
       type: 'bar',
-      data: { labels, datasets },
+      data: { labels: months.map((month, index) => App.Utils.formatearMes(month) + (projected[index] ? '*' : '')), datasets },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          legend: {
-            display: isIngVsGas,
-            position: 'top',
-            align: 'end',
-            labels: {
-              boxWidth: 8,
-              boxHeight: 8,
-              usePointStyle: true,
-              pointStyle: 'circle',
-              font: chartFont,
-              color: '#4B5563'
-            }
-          },
+          legend: { display: this.#flowComparison, labels: { usePointStyle: true } },
           tooltip: {
             callbacks: {
-              label: (context) => {
-                const item = filtered[context.dataIndex];
-                const proyTag = item?.esProyectado ? ' (Proyectado)' : '';
-                return ` ${context.dataset.label || ''}${proyTag}: ${this.#formatChartMoney(context.parsed.y)}`;
-              }
+              label: ({ dataset, dataIndex, parsed }) =>
+                dataset.label + (projected[dataIndex] ? ' (proyección): ' : ': ') + this.#formatChartMoney(parsed.y)
             }
           }
         },
@@ -1661,163 +1468,72 @@ export class DashboardModule extends BaseModule {
             ticks: {
               font: chartFont,
               color: '#9CA3AF',
-              callback: (v) => '$ ' + (Math.abs(v) >= 1000000 ? (v / 1000000).toFixed(1) + 'M' : (v / 1000).toFixed(0) + 'k')
+              callback: value => new Intl.NumberFormat('es-AR', {
+                style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1
+              }).format(value)
             }
           }
         }
       }
     });
-    this.#cross.chart(this.#moneyFlowChartInstance, {dimension:'mes', values:filtered.map(m=>m.mes), types:isIngVsGas ? ['INGRESO','EGRESO'] : null});
-
-    // Update summary text
-    const summaryEl = document.getElementById('dash-moneyflow-summary');
-    if (summaryEl) {
-      const pastMonths = filtered.filter(e => !e.esProyectado);
-      const poolForAvg = pastMonths.length ? pastMonths : filtered;
-      const avgIng = poolForAvg.reduce((a, b) => a + (b.ingresos || 0), 0) / poolForAvg.length;
-      const avgGas = poolForAvg.reduce((a, b) => a + (b.egresos || 0), 0) / poolForAvg.length;
-      let summaryHtml = `
-        <span>Promedio mensual: Ingresos <strong>${this.#formatChartMoney(avgIng)}</strong> • Gastos <strong>${this.#formatChartMoney(avgGas)}</strong></span>
-      `;
-      if (filtered.some(e => e.esProyectado)) {
-        summaryHtml += `<span style="color:var(--texto-3); font-size:0.7rem; margin-left:auto;">* Meses proyectados</span>`;
-      }
-      summaryEl.innerHTML = summaryHtml;
-    }
+    this.#cross.chart(this.#moneyFlowChartInstance, { dimension: 'mes', values: months, types: this.#flowComparison ? ['INGRESO', 'EGRESO'] : null });
   }
 
   #renderTopCategoriesWidget() {
-    const isIngresos = this.#donutMetric === 'ingresos';
-    const targetType = isIngresos ? 'INGRESO' : 'EGRESO';
-    const canvas = document.getElementById('dash-categories-donut-canvas');
-    const legendEl = document.getElementById('dash-categories-legend');
-    const subEl = document.getElementById('dash-categories-subtitle');
-    const centerValEl = document.getElementById('dash-donut-center-val');
-    const centerLblEl = document.getElementById('dash-donut-center-label');
+    const legend = document.getElementById('dash-categories-legend');
+    if (!legend) return;
 
-    if (subEl) subEl.textContent = isIngresos ? 'Distribución de ingresos' : 'Distribución de gastos';
-    if (centerLblEl) centerLblEl.textContent = isIngresos ? 'Total Ingresos' : 'Total Gastos';
-    const isTaxConsumo = (m) => {
-      const d = (m.descripcion || '').toLowerCase();
-      return d.includes('impuesto de sellos') ||
-             d.includes('imp.sellos') ||
-             d.includes('iva rg') ||
-             d.includes('iibb') ||
-             d.includes('db.rg') ||
-             d.includes('percep-sant');
-    };
-    const isPagoTC = (m) => (
-      m.is_pago_tc ||
-      m.id_categoria === 'CAT_PAGO_TC' ||
-      (typeof m.descripcion === 'string' && m.descripcion.toLowerCase().startsWith('pago resumen:')) ||
-      (typeof m.categoria_nombre === 'string' && m.categoria_nombre.toLowerCase().includes('pago de tarjeta'))
-    );
-
-    let pool = this.#cross.apply(this.#cross.has('mes') ? this.#historyMovs : this.#movData, movementDimensions, ['categoria']).filter(m => financialKind(m) === (isIngresos?'INCOME':'EXPENSE'));
-    if (targetType === 'EGRESO') {
-      pool = pool.filter(m => financialKind(m) === 'EXPENSE');
+    const source = this.#cross.has('mes') ? this.#historyMovs : this.#movData;
+    const categories = new Map();
+    for (const movement of this.#cross.apply(source, movementDimensions, ['categoria'])) {
+      if (financialKind(movement) !== 'EXPENSE') continue;
+      const name = movement.categoria_nombre || 'General';
+      categories.set(name, (categories.get(name) || 0) + Math.abs(Number(movement.importe || 0)));
     }
-    const totalMetric = pool.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
-
-    if (centerValEl) {
-      centerValEl.textContent = this.#formatChartMoney(this.#cross.apply(pool, movementDimensions).reduce((sum,m)=>sum+Math.abs(Number(m.importe||0)),0));
-      if(this.#cross.active && centerLblEl) centerLblEl.textContent='Total filtrado';
-      centerValEl.className = 'fintech-donut-center-val';
-    }
-
-    if (!pool.length || totalMetric <= 0) {
-      this.#categoriesDonutInstance?.destroy();
-      if (legendEl) {
-        legendEl.innerHTML = `<div style="text-align:center;padding:24px;color:var(--texto-3);font-size:0.85rem;">No hay registros en este período</div>`;
-      }
-      return;
-    }
-
-    const catMap = {};
-    pool.forEach(m => {
-      const cat = m.categoria_nombre || (isIngresos ? 'Ingreso' : 'General');
-      const imp = Math.abs(Number(m.importe || 0));
-      if (!catMap[cat]) catMap[cat] = { total: 0, count: 0 };
-      catMap[cat].total += imp;
-      catMap[cat].count += 1;
+    renderCategoryBreakdown(legend, categories, {
+      formatMoney: amount => this.#formatChartMoney(amount),
+      empty: 'No hay gastos en este período',
+      filters: this.#cross
     });
-
-    const sortedCats = Object.entries(catMap)
-      .map(([name, d]) => ({
-        name,
-        total: d.total,
-        count: d.count,
-        pct: (d.total / totalMetric) * 100
-      }))
-      .sort((a, b) => b.total - a.total);
-
-    const palette = [
-      '#1D195D', '#2563EB', '#0EA5E9', '#10B981', '#8B5CF6',
-      '#F59E0B', '#EF4444', '#4F46E5', '#64748B'
-    ];
-
-    if (legendEl) {
-      const top5 = sortedCats;
-      legendEl.innerHTML = top5.map((cat, idx) => {
-        const color = palette[idx % palette.length];
-        return `
-          <div class="fintech-legend-item">
-            <div class="fintech-legend-left" title="${App.Utils.escapeHtml(cat.name)}">
-              <span class="fintech-legend-dot" style="background:${color};"></span>
-              <span style="color:var(--texto);">${App.Utils.escapeHtml(cat.name)}</span>
-            </div>
-            <div class="fintech-legend-right">
-              <span style="font-size:0.75rem;color:var(--texto-3);min-width:38px;text-align:right;">${cat.pct.toFixed(1)}%</span>
-              <span style="font-size:0.82rem;font-weight:600;color:var(--texto);">${this.#formatChartMoney(cat.total)}</span>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    if (canvas) {
-      this.#categoriesDonutInstance?.destroy();
-      const ctx = canvas.getContext('2d');
-      this.#categoriesDonutInstance = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-          labels: sortedCats.map(c => c.name),
-          datasets: [{
-            data: sortedCats.map(c => Math.round(c.total)),
-            backgroundColor: sortedCats.map((_, i) => palette[i % palette.length]),
-            borderColor: '#ffffff',
-            borderWidth: 2,
-            hoverOffset: 5
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          cutout: '74%',
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              callbacks: {
-                label: (context) => {
-                  const val = context.parsed || 0;
-                  const pct = ((val / totalMetric) * 100).toFixed(1);
-                  return ` ${context.label}: ${this.#formatChartMoney(val)} (${pct}%)`;
-                }
-              }
-            }
-          }
-        }
-      });
-      this.#cross.chart(this.#categoriesDonutInstance, {dimension:'categoria', values:sortedCats.map(c=>c.name)});
-      this.#cross.legend(legendEl, sortedCats.map(c=>c.name), 'categoria');
-    }
   }
 
   // --- SECCIÓN 8C: MÓDULO UNIFICADO DE MOVIMIENTOS ---
 
   #setMovFilter(tipo) {
-    this.#movFilter = tipo || 'ALL';
+    this.#ledgerFilters.type = tipo || 'ALL';
+    this.#ledgerExpanded = false;
     this.#renderMovimientos();
+  }
+
+  #ledgerRows() {
+    const rows = this.#cross.has('mes') ? this.#historyMovs : this.#movData;
+    return this.#cross.apply(rows, movementDimensions).filter(row =>
+      !/impuesto de sellos|imp\.sellos|percep\.sant|iva rg|iibb|db\.rg/i.test(row.descripcion || ''));
+  }
+
+  #openLedgerFilters() {
+    const rows = this.#ledgerRows();
+    const sortedValues = field => [...new Set(rows.map(field).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    const category = sortedValues(movementCategory);
+    const payment = sortedValues(movementPayment);
+    const filters = this.#ledgerFilters;
+    openLedgerFilters({
+      filters,
+      options: {
+        category: category.includes(filters.category) || filters.category === 'ALL' ? category : [...category, filters.category],
+        payment: payment.includes(filters.payment) || filters.payment === 'ALL' ? payment : [...payment, filters.payment]
+      },
+      count: draft => {
+        const matches = filterLedger(rows, draft, this.#movSearch);
+        const refunds = matches.filter(isCardRefund).length;
+        return matches.length - Math.max(0, refunds - 1);
+      },
+      apply: draft => {
+        this.#ledgerFilters = draft;
+        this.#ledgerExpanded = false;
+        this.#renderMovimientos();
+      }
+    });
   }
 
   #renderMovimientos() {
@@ -1825,116 +1541,12 @@ export class DashboardModule extends BaseModule {
     const titleEl = document.getElementById('dash-mov-title');
     const badgeEl = document.getElementById('dash-mov-badge');
     const summaryEl = document.getElementById('dash-mov-summary');
-    const catFilterSelect = document.getElementById('dash-mov-cat-filter');
     if (!listEl) return;
 
-    const isTaxConsumo = (m) => {
-      const d = (m.descripcion || '').toLowerCase();
-      return d.includes('impuesto de sellos') ||
-             d.includes('imp.sellos') ||
-             d.includes('iva rg') ||
-             d.includes('iibb') ||
-             d.includes('db.rg') ||
-             d.includes('percep-sant');
-    };
-    const isPagoTC = (m) => (
-      m.is_pago_tc ||
-      m.id_categoria === 'CAT_PAGO_TC' ||
-      (typeof m.descripcion === 'string' && m.descripcion.toLowerCase().startsWith('pago resumen:')) ||
-      (typeof m.categoria_nombre === 'string' && m.categoria_nombre.toLowerCase().includes('pago de tarjeta'))
-    );
-
-    const cleanData = this.#cross.apply(this.#cross.has('mes') ? this.#historyMovs : this.#movData, movementDimensions).filter(m => !isTaxConsumo(m));
-
-    // 1. Populate category and payment method filter options from current data
-    if (catFilterSelect) {
-      const currentVal = this.#selectedMovCategoria || 'ALL';
-      const availableCats = new Set();
-      cleanData.forEach(m => {
-        if (m.tipo_mov === 'EGRESO') {
-          if (isPagoTC(m)) {
-            availableCats.add('Pago de Tarjeta de Crédito');
-          } else {
-            availableCats.add(m.categoria_nombre || 'General');
-          }
-        } else if (m.tipo_mov === 'INGRESO') {
-          availableCats.add(m.categoria_nombre || 'Ingreso');
-        }
-      });
-      const sortedOpts = Array.from(availableCats).sort();
-      catFilterSelect.innerHTML = `<option value="ALL">Categoría: Todas</option>` +
-        sortedOpts.map(cat => `<option value="${App.Utils.escapeHtml(cat)}" ${cat === currentVal ? 'selected' : ''}>${App.Utils.escapeHtml(cat)}</option>`).join('');
-      catFilterSelect.value = currentVal;
-    }
-
-    const medioFilterSelect = document.getElementById('dash-mov-medio-filter');
-    if (medioFilterSelect) {
-      const currentMedio = this.#selectedMovMedio || 'ALL';
-      const availableMedios = new Set();
-      cleanData.forEach(m => {
-        const rawM = (m.medio_pago || '').trim().toLowerCase();
-        if (rawM) {
-          if (rawM === 'transferencia') availableMedios.add('Transferencia');
-          else if (rawM.includes('tarjeta') || rawM.includes('credito') || rawM.includes('crédito')) availableMedios.add('Tarjeta de Crédito');
-          else if (rawM.includes('debito') || rawM.includes('débito')) availableMedios.add('Tarjeta de Débito');
-          else if (rawM === 'efectivo') availableMedios.add('Efectivo');
-          else availableMedios.add(rawM.charAt(0).toUpperCase() + rawM.slice(1));
-        }
-      });
-      const sortedMedios = Array.from(availableMedios).sort();
-      medioFilterSelect.innerHTML = `<option value="ALL">Medio: Todos</option>` +
-        sortedMedios.map(med => `<option value="${App.Utils.escapeHtml(med)}" ${med === currentMedio ? 'selected' : ''}>${App.Utils.escapeHtml(med)}</option>`).join('');
-      medioFilterSelect.value = currentMedio;
-    }
-
-    // 2. Filter by type (ALL, INGRESO, EGRESO)
-    // Filosofía Copilot/Monarch: En 'Gastos' se muestran egresos operativos (sin duplicar pago de resumen).
-    // En 'Todos' se ve el flujo completo de dinero incluyendo la liquidación de la tarjeta.
-    let filtered = cleanData;
-    if (this.#movFilter === 'INGRESO') {
-      filtered = filtered.filter(m => financialKind(m) === 'INCOME');
-    } else if (this.#movFilter === 'EGRESO') {
-      filtered = filtered.filter(m => financialKind(m) === 'EXPENSE');
-    }
-
-    // 3. Filter by category selection
-    if (this.#selectedMovCategoria && this.#selectedMovCategoria !== 'ALL') {
-      filtered = filtered.filter(m => {
-        const cat = isPagoTC(m) ? 'Pago de Tarjeta de Crédito' : (m.categoria_nombre || (m.tipo_mov === 'INGRESO' ? 'Ingreso' : 'General'));
-        return cat === this.#selectedMovCategoria;
-      });
-    }
-
-    // 3b. Filter by medio de pago selection
-    if (this.#selectedMovMedio && this.#selectedMovMedio !== 'ALL') {
-      filtered = filtered.filter(m => {
-        const rawM = (m.medio_pago || '').trim().toLowerCase();
-        let normalized = rawM ? rawM.charAt(0).toUpperCase() + rawM.slice(1) : '';
-        if (rawM === 'transferencia') normalized = 'Transferencia';
-        else if (rawM.includes('tarjeta') || rawM.includes('credito') || rawM.includes('crédito')) normalized = 'Tarjeta de Crédito';
-        else if (rawM.includes('debito') || rawM.includes('débito')) normalized = 'Tarjeta de Débito';
-        else if (rawM === 'efectivo') normalized = 'Efectivo';
-        return normalized === this.#selectedMovMedio;
-      });
-    }
-
-    // 4. Filter by live search text
-    if (this.#movSearch.trim()) {
-      const q = this.#movSearch.toLowerCase().trim();
-      filtered = filtered.filter(m => {
-        const desc = (m.descripcion || '').toLowerCase();
-        const cat = (m.categoria_nombre || '').toLowerCase();
-        const medio = (m.medio_pago || '').toLowerCase();
-        return desc.includes(q) || cat.includes(q) || medio.includes(q);
-      });
-    }
-
-    // 5. Consolidate Reintegros TC
-    const isRefund = (m) => (
-      m.id_categoria === 'CAT_REINTEGRO_TC' ||
-      (typeof m.descripcion === 'string' && m.descripcion.toLowerCase().startsWith('reintegro tc')) ||
-      (typeof m.categoria_nombre === 'string' && m.categoria_nombre.toLowerCase().includes('reintegro tc'))
-    );
+    const filters = this.#ledgerFilters;
+    const filtered = filterLedger(this.#ledgerRows(), filters, this.#movSearch);
+    const isPagoTC = isCardPayment;
+    const isRefund = isCardRefund;
     const refundItems = filtered.filter(isRefund);
     let displayMovements = filtered.filter(m => !isRefund(m));
     let consolidadoRefund = null;
@@ -1949,7 +1561,7 @@ export class DashboardModule extends BaseModule {
         id_categoria: 'CAT_REINTEGRO_TC',
         tipo_mov: 'INGRESO',
         importe: sumRefunds,
-        fecha: refundItems[0]?.fecha || new Date().toISOString(),
+        fecha: refundItems.map(movementDate).sort().at(-1),
         medio_pago: 'transferencia',
         items_agrupados: refundItems,
         es_consolidado: true
@@ -1957,33 +1569,31 @@ export class DashboardModule extends BaseModule {
       displayMovements.push(consolidadoRefund);
     }
 
+    displayMovements.sort((a, b) => compareLedgerRows(filters.order, a, b));
+
     // Calculate sum of filtered
     const totalFiltered = displayMovements.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
 
     // Update Header Badge and Title
     if (badgeEl) {
-      badgeEl.className = 'dh-drilldown-badge badge-' + this.#movFilter.toLowerCase();
+      badgeEl.className = 'dh-drilldown-badge badge-' + this.#ledgerFilters.type.toLowerCase();
     }
     if (titleEl) {
-      if (this.#movFilter === 'INGRESO') titleEl.textContent = 'Movimientos: Ingresos';
-      else if (this.#movFilter === 'EGRESO') titleEl.textContent = 'Movimientos: Gastos';
+      if (this.#ledgerFilters.type === 'INGRESO') titleEl.textContent = 'Movimientos: Ingresos';
+      else if (this.#ledgerFilters.type === 'EGRESO') titleEl.textContent = 'Movimientos: Gastos';
       else titleEl.textContent = 'Todos los Movimientos';
     }
     if (summaryEl) {
       const countLabel = displayMovements.length === 1 ? '1 movimiento' : `${displayMovements.length} movimientos`;
-      summaryEl.textContent = `${countLabel} • Total: ${this.#formatChartMoney(totalFiltered)}`;
+      summaryEl.textContent = `${countLabel} · ${this.#formatChartMoney(totalFiltered)}`;
     }
 
-    // Update active tab buttons
-    ['all', 'ing', 'egr'].forEach(k => {
-      const btn = document.getElementById(`dash-mov-tab-${k}`);
-      if (btn) {
-        const isAct = (k === 'all' && this.#movFilter === 'ALL') ||
-                      (k === 'ing' && this.#movFilter === 'INGRESO') ||
-                      (k === 'egr' && this.#movFilter === 'EGRESO');
-        btn.classList.toggle('active', isAct);
-      }
-    });
+    const trigger = document.getElementById('dash-ledger-filters');
+    const filterCount = activeLedgerFilters(filters);
+    const filterBadge = trigger.querySelector('.dash-filter-count');
+    filterBadge.textContent = filterCount;
+    filterBadge.hidden = filterCount === 0;
+    trigger.setAttribute('aria-label', filterCount ? `Filtros, ${filterCount} activos` : 'Filtros');
 
     if (displayMovements.length === 0) {
       listEl.innerHTML = `
@@ -1997,81 +1607,27 @@ export class DashboardModule extends BaseModule {
       return;
     }
 
-    const getCategoryIconSvg = (catName, tipo) => {
-      const cat = (catName || '').toLowerCase();
-      // Sueldos / Salarios / Honorarios / Trabajo
-      if (cat.includes('sueldo') || cat.includes('salario') || cat.includes('honorario') || cat.includes('nomina') || cat.includes('nómina') || cat.includes('laboral') || cat.includes('trabajo') || cat.includes('empleo')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>`;
-      }
-      // Inversiones / Rendimientos / Dividendos
-      if (cat.includes('invers') || cat.includes('rendim') || cat.includes('dividend') || cat.includes('plazo fijo') || cat.includes('interes') || cat.includes('interés')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>`;
-      }
-      // Reintegros / Devoluciones / Reembolsos
-      if (cat.includes('reintegro') || cat.includes('devoluc') || cat.includes('reembolso')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>`;
-      }
-      // Ventas / Comercio
-      if (cat.includes('venta') || cat.includes('comercio')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>`;
-      }
-      // Alimentos / Supermercado
-      if (cat.includes('super') || cat.includes('alimen') || cat.includes('comida')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>`;
-      }
-      // Servicios / Luz / Gas / Internet
-      if (cat.includes('serv') || cat.includes('luz') || cat.includes('gas') || cat.includes('internet')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
-      }
-      // Auto / Combustible / Transporte
-      if (cat.includes('auto') || cat.includes('combust') || cat.includes('nafta') || cat.includes('viaje') || cat.includes('transporte')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`;
-      }
-      // Salud / Farmacia
-      if (cat.includes('salud') || cat.includes('farmacia')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>`;
-      }
-      // Vivienda / Alquiler / Hogar
-      if (cat.includes('vivienda') || cat.includes('alquiler') || cat.includes('hogar')) {
-        return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`;
-      }
-      // Default (billetera/carpeta neutral, exactamente igual que el criterio utilizado para Gastos)
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12V8H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>`;
-    };
-
-    const formatMedioPago = (mStr) => {
-      if (!mStr) return '';
-      const s = String(mStr).trim().toLowerCase();
-      if (s === 'transferencia') return 'Transferencia';
-      if (s.includes('tarjeta') || s.includes('credito') || s.includes('crédito')) return 'Tarjeta de Crédito';
-      if (s.includes('debito') || s.includes('débito')) return 'Tarjeta de Débito';
-      if (s === 'efectivo') return 'Efectivo';
-      return s.charAt(0).toUpperCase() + s.slice(1);
-    };
-
     const renderMovementRow = (r, opts = {}) => {
       const esIngreso = r.tipo_mov === 'INGRESO';
-      const iconClass = esIngreso ? 'icon-green' : 'icon-subtle';
+      const iconClass = esIngreso ? 'icon-green' : 'icon-red';
       const sign = esIngreso ? '+' : '-';
       const valClass = esIngreso ? 'positivo' : 'negativo';
       const isPago = isPagoTC(r);
-      const catName = isPago ? 'Pago Tarjeta de Crédito' : (r.categoria_nombre || (esIngreso ? 'Ingreso' : 'General'));
+      const catName = movementCategory(r);
       const desc = operationInfo(r).description || catName;
       const fechaStr = App.Utils.formatearFecha(r.fecha?.value || r.fecha);
-      const medioFmt = formatMedioPago(r.medio_pago);
+      const medioFmt = movementPayment(r);
       const medio = medioFmt ? `<span class="dh-pill-medio">${App.Utils.escapeHtml(medioFmt)}</span>` : '';
       const isConsolidado = !!r.es_consolidado;
       const badgeConsolidado = isConsolidado ? `<span class="badge badge-tc" style="font-size:0.68rem; margin-left:4px;">${r.items_agrupados?.length || 0} reintegros</span>` : '';
       const badgePagoTC = isPago ? `<span class="badge" style="background:rgba(37,99,235,0.12); color:#2563eb; font-size:0.68rem; font-weight:600; padding:2px 7px; border-radius:6px; margin-left:4px;">💳 Flujo de Pago TC</span>` : '';
 
-      const badgeCuota = operationBadge(r);
-      const iconMarkup = (opts.hideCatIcon && !isPago)
-        ? `<div class="dh-item-dot" style="width:6px; height:6px; border-radius:50%; background:var(--texto-3); opacity:0.6; margin-right:10px; margin-left:4px; flex-shrink:0;"></div>`
-        : `<div class="dh-item-icon ${iconClass}">
-            ${isPago ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>` : getCategoryIconSvg(catName, r.tipo_mov)}
-          </div>`;
+      const badgeCuota = r.account_transfer_id || (opts.preview && operationInfo(r).label==='Simple') ? '' : operationBadge(r);
+      const iconMarkup = `<span class="dh-item-icon ${iconClass}" title="${App.Utils.escapeHtml(catName)}">
+        ${categoryIcon(catName)}
+      </span>`;
 
-      const showCatBadge = !opts.hideCatBadge;
+      const showCatBadge = !opts.hideCatBadge && !opts.preview;
       const catColMarkup = showCatBadge
         ? `<div class="dh-col-cat">
             <span class="dh-cat-pill">${App.Utils.escapeHtml(catName)}</span>
@@ -2079,7 +1635,7 @@ export class DashboardModule extends BaseModule {
         : '';
 
       return `
-        <div class="dh-drill-row ${!showCatBadge ? 'no-cat' : ''} ${isConsolidado ? 'is-consolidated' : ''} ${isPago ? 'is-pago-tc' : ''}" data-id="${r.id_movimiento || r.id}">
+        <div class="dh-drill-row ${opts.preview ? 'dash-preview-row' : ''} ${!showCatBadge ? 'no-cat' : ''} ${isConsolidado ? 'is-consolidated' : ''} ${isPago ? 'is-pago-tc' : ''}" data-id="${App.Utils.escapeHtml(r.id_movimiento || r.id)}">
           <div class="dh-col-main">
             ${iconMarkup}
             <div class="dh-col-desc-wrap">
@@ -2089,13 +1645,13 @@ export class DashboardModule extends BaseModule {
                 ${badgePagoTC}
                 ${badgeCuota}
               </div>
-              <span class="dh-row-date">${fechaStr}${r.cardFx ? ` · ${App.Utils.formatearMonedaNativa(r.cardFx.original.importe, 'USD')} al oficial venta` : ''}</span>
+              <span class="dh-row-date">${fechaStr}${opts.preview ? ' · ' + App.Utils.escapeHtml(catName) : ''}${r.cardFx ? ` · ${App.Utils.formatearMonedaNativa(r.cardFx.original.importe, 'USD')} al oficial venta` : ''}</span>
             </div>
           </div>
           ${catColMarkup}
           <div class="dh-col-medio">
             ${medio}
-            ${paymentStatus(r)}
+            ${r.account_transfer_id?'':paymentStatus(r)}
           </div>
           <div class="dh-col-amount ${valClass}">
             ${sign} ${this.#formatChartMoney(r.importe)}
@@ -2104,198 +1660,193 @@ export class DashboardModule extends BaseModule {
       `;
     };
 
-    // Separate into Ingresos and Egresos
-    const ingresos = displayMovements.filter(m => financialKind(m) === 'INCOME');
-    const egresos = displayMovements.filter(m => financialKind(m) === 'EXPENSE');
-    const transfers = displayMovements.filter(m => !['INCOME','EXPENSE'].includes(financialKind(m)));
+    const grouped = filters.view === 'category';
+    const canExpand = displayMovements.length > 4;
+    const expanded = this.#ledgerExpanded || this.#cross.active || !!this.#movSearch.trim() || filterCount > 0;
+    listEl.dataset.ledgerView = grouped ? 'grouped' : expanded ? 'list' : 'recent';
+    if (grouped) {
+      let accordionsHtml = '';
+      // Separate into Ingresos and Egresos
+      const ingresos = displayMovements.filter(m => financialKind(m) === 'INCOME');
+      const egresos = displayMovements.filter(m => financialKind(m) === 'EXPENSE');
+      const internalTransfers=displayMovements.filter(m=>m.account_transfer_id);
+      const transfers = displayMovements.filter(m => !m.account_transfer_id && !['INCOME','EXPENSE'].includes(financialKind(m)));
 
-    // Group Egresos by category
-    const catGroups = {};
-    egresos.forEach(m => {
-      const isPago = isPagoTC(m);
-      const catName = isPago ? 'Pago de Tarjeta de Crédito' : (m.categoria_nombre || 'General');
-      if (!catGroups[catName]) {
-        const catDef = (window._appCategorias || []).find(c => c.id_categoria === m.id_categoria || (c.nombre && c.nombre.toLowerCase() === catName.toLowerCase()));
-        catGroups[catName] = {
-          name: catName,
-          jerarquia: isPago ? '99 - Flujo de Tarjetas' : (catDef?.jerarquia || ''),
-          items: [],
-          subtotal: 0
-        };
-      }
-      catGroups[catName].items.push(m);
-      catGroups[catName].subtotal += Math.abs(Number(m.importe || 0));
-    });
+      // Group Egresos by category
+      const catGroups = Object.create(null);
+      egresos.forEach(m => {
+        const isPago = isPagoTC(m);
+        const catName = isPago ? 'Pago de Tarjeta de Crédito' : (m.categoria_nombre || 'General');
+        if (!catGroups[catName]) {
+          const catDef = (window._appCategorias || []).find(c => c.id_categoria === m.id_categoria || (c.nombre && c.nombre.toLowerCase() === catName.toLowerCase()));
+          catGroups[catName] = {
+            name: catName,
+            jerarquia: isPago ? '99 - Flujo de Tarjetas' : (catDef?.jerarquia || ''),
+            items: [],
+            subtotal: 0
+          };
+        }
+        catGroups[catName].items.push(m);
+        catGroups[catName].subtotal += Math.abs(Number(m.importe || 0));
+      });
 
-    // Sort Egresos categories by jerarquia (e.g. '0 - Gastos vivienda'), then alphabetically
-    const sortedCatGroups = Object.values(catGroups).sort((a, b) => {
-      const jA = (a.jerarquia || '').trim();
-      const jB = (b.jerarquia || '').trim();
-      if (jA && jB) {
-        return jA.localeCompare(jB, undefined, { numeric: true, sensitivity: 'base' });
-      }
-      if (jA && !jB) return -1;
-      if (!jA && jB) return 1;
-      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-    });
+      // Sort Egresos categories by jerarquia (e.g. '0 - Gastos vivienda'), then alphabetically
+      const sortedCatGroups = Object.values(catGroups).sort((a, b) => compareLedgerRows(filters.order, a.items[0], b.items[0]));
 
-    // Group Ingresos by category
-    const incomeCatGroups = {};
-    ingresos.forEach(m => {
-      const catName = m.categoria_nombre || 'Ingresos Varios';
-      if (!incomeCatGroups[catName]) {
-        const catDef = (window._appCategorias || []).find(c => c.id_categoria === m.id_categoria || (c.nombre && c.nombre.toLowerCase() === catName.toLowerCase()));
-        incomeCatGroups[catName] = {
-          name: catName,
-          jerarquia: catDef?.jerarquia || '',
-          items: [],
-          subtotal: 0
-        };
-      }
-      incomeCatGroups[catName].items.push(m);
-      incomeCatGroups[catName].subtotal += Math.abs(Number(m.importe || 0));
-    });
+      // Group Ingresos by category
+      const incomeCatGroups = Object.create(null);
+      ingresos.forEach(m => {
+        const catName = m.categoria_nombre || 'Ingresos Varios';
+        if (!incomeCatGroups[catName]) {
+          const catDef = (window._appCategorias || []).find(c => c.id_categoria === m.id_categoria || (c.nombre && c.nombre.toLowerCase() === catName.toLowerCase()));
+          incomeCatGroups[catName] = {
+            name: catName,
+            jerarquia: catDef?.jerarquia || '',
+            items: [],
+            subtotal: 0
+          };
+        }
+        incomeCatGroups[catName].items.push(m);
+        incomeCatGroups[catName].subtotal += Math.abs(Number(m.importe || 0));
+      });
 
-    // Sort Ingresos categories by jerarquia, then alphabetically
-    const sortedIncomeCatGroups = Object.values(incomeCatGroups).sort((a, b) => {
-      const jA = (a.jerarquia || '').trim();
-      const jB = (b.jerarquia || '').trim();
-      if (jA && jB) {
-        return jA.localeCompare(jB, undefined, { numeric: true, sensitivity: 'base' });
-      }
-      if (jA && !jB) return -1;
-      if (!jA && jB) return 1;
-      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-    });
+      // Sort Ingresos categories by jerarquia, then alphabetically
+      const sortedIncomeCatGroups = Object.values(incomeCatGroups).sort((a, b) => compareLedgerRows(filters.order, a.items[0], b.items[0]));
 
-    let accordionsHtml = '';
 
-    // If Ingresos present and allowed by filter, render Ingresos master accordion containing category accordions
-    if (ingresos.length > 0 && this.#movFilter !== 'EGRESO') {
-      const subtotalIngresos = ingresos.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
+      // If Ingresos present and allowed by filter, render Ingresos master accordion containing category accordions
+      if (ingresos.length > 0 && this.#ledgerFilters.type !== 'EGRESO') {
+        const subtotalIngresos = ingresos.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
 
-      let incomeCategoriesHtml = '';
-      sortedIncomeCatGroups.forEach(group => {
-        incomeCategoriesHtml += `
-          <div class="finset-cat-accordion is-open" data-cat-group="${App.Utils.escapeHtml(group.name)}">
+        let incomeCategoriesHtml = '';
+        sortedIncomeCatGroups.forEach(group => {
+          incomeCategoriesHtml += `
+            <div class="finset-cat-accordion is-open" data-cat-group="${App.Utils.escapeHtml(group.name)}">
+              <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
+                <div class="fca-header-left">
+                  <span class="fca-chevron">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+                  </span>
+                  <span class="fca-icon icon-subtle">
+                    ${categoryIcon(group.name)}
+                  </span>
+                  <span class="fca-title">${App.Utils.escapeHtml(group.name)}</span>
+                  ${group.jerarquia ? `<span class="fca-badge-jerarquia" title="Jerarquía">${App.Utils.escapeHtml(group.jerarquia)}</span>` : ''}
+                  <span class="fca-count">${group.items.length} ${group.items.length === 1 ? 'ingreso' : 'ingresos'}</span>
+                </div>
+                <div class="fca-header-right">
+                  <span class="fca-subtotal positivo">+ ${this.#formatChartMoney(group.subtotal)}</span>
+                </div>
+              </div>
+              <div class="fca-body">
+                ${group.items.map(m => renderMovementRow(m, { hideCatBadge: true })).join('')}
+              </div>
+            </div>
+          `;
+        });
+
+        accordionsHtml += `
+          <div class="finset-cat-accordion is-open is-income" data-cat-group="Ingresos">
             <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
               <div class="fca-header-left">
                 <span class="fca-chevron">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
                 </span>
-                <span class="fca-icon icon-subtle">
-                  ${getCategoryIconSvg(group.name, 'INGRESO')}
+                <span class="fca-icon icon-green">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
                 </span>
-                <span class="fca-title">${App.Utils.escapeHtml(group.name)}</span>
-                ${group.jerarquia ? `<span class="fca-badge-jerarquia" title="Jerarquía">${App.Utils.escapeHtml(group.jerarquia)}</span>` : ''}
-                <span class="fca-count">${group.items.length} ${group.items.length === 1 ? 'ingreso' : 'ingresos'}</span>
+                <span class="fca-title">Ingresos</span>
+                <span class="fca-count">${ingresos.length} ${ingresos.length === 1 ? 'ingreso' : 'ingresos'}</span>
               </div>
               <div class="fca-header-right">
-                <span class="fca-subtotal positivo">+ ${this.#formatChartMoney(group.subtotal)}</span>
+                <span class="fca-subtotal positivo">+ ${this.#formatChartMoney(subtotalIngresos)}</span>
               </div>
             </div>
-            <div class="fca-body">
-              ${group.items.map(m => renderMovementRow(m, { hideCatIcon: true, hideCatBadge: true })).join('')}
+            <div class="fca-body fca-body-nested">
+              ${incomeCategoriesHtml}
             </div>
           </div>
         `;
-      });
+      }
 
-      accordionsHtml += `
-        <div class="finset-cat-accordion is-open is-income" data-cat-group="Ingresos">
-          <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
-            <div class="fca-header-left">
-              <span class="fca-chevron">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-              </span>
-              <span class="fca-icon icon-green">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-              </span>
-              <span class="fca-title">Ingresos</span>
-              <span class="fca-count">${ingresos.length} ${ingresos.length === 1 ? 'ingreso' : 'ingresos'}</span>
+      // If Egresos present and allowed by filter, render Gastos master accordion containing category accordions
+      if (egresos.length > 0 && this.#ledgerFilters.type !== 'INGRESO') {
+        const subtotalEgresos = egresos.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
+
+        let expenseCategoriesHtml = '';
+        sortedCatGroups.forEach(group => {
+          const ids=[...new Set(group.items.filter(m=>financialKind(m)==='EXPENSE').map(m=>m.id_categoria).filter(Boolean))];
+          expenseCategoriesHtml += `
+            <div class="finset-cat-accordion is-open" data-cat-group="${App.Utils.escapeHtml(group.name)}" data-objective-category="${ids.length===1?App.Utils.escapeHtml(ids[0]):''}">
+              <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
+                <div class="fca-header-left">
+                  <span class="fca-chevron">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+                  </span>
+                  <span class="fca-icon icon-subtle">
+                    ${categoryIcon(group.name)}
+                  </span>
+                  <span class="fca-title">${App.Utils.escapeHtml(group.name)}</span>
+                  ${group.jerarquia ? `<span class="fca-badge-jerarquia" title="Jerarquía">${App.Utils.escapeHtml(group.jerarquia)}</span>` : ''}
+                  <span class="fca-count">${group.items.length} ${group.items.length === 1 ? 'gasto' : 'gastos'}</span>
+                </div>
+                <div class="fca-header-right">
+                  <span class="fca-subtotal negativo">- ${this.#formatChartMoney(group.subtotal)}</span>
+                </div>
+              </div>
+              <div class="fca-body">
+                ${group.items.map(m => renderMovementRow(m, { hideCatBadge: true })).join('')}
+              </div>
             </div>
-            <div class="fca-header-right">
-              <span class="fca-subtotal positivo">+ ${this.#formatChartMoney(subtotalIngresos)}</span>
-            </div>
-          </div>
-          <div class="fca-body fca-body-nested">
-            ${incomeCategoriesHtml}
-          </div>
-        </div>
-      `;
-    }
+          `;
+        });
 
-    // If Egresos present and allowed by filter, render Gastos master accordion containing category accordions
-    if (egresos.length > 0 && this.#movFilter !== 'INGRESO') {
-      const subtotalEgresos = egresos.reduce((acc, m) => acc + Math.abs(Number(m.importe || 0)), 0);
-
-      let expenseCategoriesHtml = '';
-      sortedCatGroups.forEach(group => {
-        expenseCategoriesHtml += `
-          <div class="finset-cat-accordion is-open" data-cat-group="${App.Utils.escapeHtml(group.name)}">
+        accordionsHtml += `
+          <div class="finset-cat-accordion is-open is-expense" data-cat-group="Gastos">
             <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
               <div class="fca-header-left">
                 <span class="fca-chevron">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
                 </span>
-                <span class="fca-icon icon-subtle">
-                  ${getCategoryIconSvg(group.name, 'EGRESO')}
+                <span class="fca-icon icon-red">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg>
                 </span>
-                <span class="fca-title">${App.Utils.escapeHtml(group.name)}</span>
-                ${group.jerarquia ? `<span class="fca-badge-jerarquia" title="Jerarquía">${App.Utils.escapeHtml(group.jerarquia)}</span>` : ''}
-                <span class="fca-count">${group.items.length} ${group.items.length === 1 ? 'gasto' : 'gastos'}</span>
+                <span class="fca-title">Gastos</span>
+                <span class="fca-count">${egresos.length} ${egresos.length === 1 ? 'gasto' : 'gastos'}</span>
               </div>
               <div class="fca-header-right">
-                <span class="fca-subtotal negativo">- ${this.#formatChartMoney(group.subtotal)}</span>
+                <span class="fca-subtotal negativo">- ${this.#formatChartMoney(subtotalEgresos)}</span>
               </div>
             </div>
-            <div class="fca-body">
-              ${group.items.map(m => renderMovementRow(m, { hideCatIcon: true, hideCatBadge: true })).join('')}
+            <div class="fca-body fca-body-nested">
+              ${expenseCategoriesHtml}
             </div>
           </div>
         `;
-      });
+      }
 
-      accordionsHtml += `
-        <div class="finset-cat-accordion is-open is-expense" data-cat-group="Gastos">
-          <div class="fca-header" role="button" tabindex="0" title="Clic para expandir / colapsar">
-            <div class="fca-header-left">
-              <span class="fca-chevron">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-              </span>
-              <span class="fca-icon icon-red">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg>
-              </span>
-              <span class="fca-title">Gastos</span>
-              <span class="fca-count">${egresos.length} ${egresos.length === 1 ? 'gasto' : 'gastos'}</span>
-            </div>
-            <div class="fca-header-right">
-              <span class="fca-subtotal negativo">- ${this.#formatChartMoney(subtotalEgresos)}</span>
-            </div>
-          </div>
-          <div class="fca-body fca-body-nested">
-            ${expenseCategoriesHtml}
-          </div>
-        </div>
-      `;
+      if(internalTransfers.length && this.#ledgerFilters.type==='ALL') accordionsHtml+=`<details class="planning-transfers" open><summary>Transferencias entre cuentas · ${internalTransfers.length}</summary>${internalTransfers.map(r=>renderMovementRow(r)).join('')}</details>`;
+      if (transfers.length && this.#ledgerFilters.type === 'ALL') {
+        accordionsHtml += `<details class="planning-transfers"><summary>Ahorro, inversión y pagos internos · ${transfers.length} registros</summary><p class="planning-note">No suman consumo ni ingresos ganados.</p>${transfers.map(r=>renderMovementRow(r)).join('')}</details>`;
+      }
+      listEl.innerHTML = `<div class="dh-accordions-wrap">${accordionsHtml}</div>`;
+      renderCategoryObjectives(listEl, this.#movData);
+    } else {
+      const rows = expanded ? displayMovements : displayMovements.slice(0, 4);
+      const toggle = canExpand && (!expanded || this.#ledgerExpanded)
+        ? `<button type="button" class="dash-ledger-toggle" id="dash-ledger-toggle" aria-expanded="${expanded}">
+             ${expanded ? 'Mostrar menos' : 'Mostrar más (' + displayMovements.length + ' movimientos)'}
+             ${App.Icons.get(expanded ? 'chevronUp' : 'chevronDown', 'icon-sm')}
+           </button>` : '';
+      listEl.innerHTML = `<div class="dash-recent-movements">${rows.map(row => renderMovementRow(row, { preview: true })).join('')}</div>${toggle}`;
     }
-
-    if (transfers.length && this.#movFilter === 'ALL') {
-      accordionsHtml += `<details class="planning-transfers"><summary>Ahorro, inversión y pagos internos · ${transfers.length} registros</summary><p class="planning-note">No suman consumo ni ingresos ganados.</p>${transfers.map(r=>renderMovementRow(r)).join('')}</details>`;
-    }
-    if (!accordionsHtml) {
-      listEl.innerHTML = `
-        <div class="dh-empty-state" style="padding:32px 16px;">
-          <div class="dh-empty-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-          </div>
-          <span>No se encontraron movimientos para esta selección</span>
-        </div>
-      `;
-      return;
-    }
-
-    listEl.innerHTML = `<div class="dh-accordions-wrap" style="max-height:480px; overflow-y:auto; padding-right:4px;">${accordionsHtml}</div>`;
+    listEl.querySelector('#dash-ledger-toggle')?.addEventListener('click',()=>{
+      this.#ledgerExpanded=!this.#ledgerExpanded;
+      this.#renderMovimientos();
+      const anchor=document.getElementById('dash-widget-movimientos');
+      anchor?.scrollIntoView({block:'start',behavior:'instant'});
+      listEl.focus({preventScroll:true});
+    });
 
     // Accordion toggle click listener
     listEl.querySelectorAll('.fca-header').forEach(headerEl => {
@@ -2337,6 +1888,7 @@ export class DashboardModule extends BaseModule {
   }
 
   #abrirModalDetalleMov(row) {
+    if(row.account_transfer_id){openAccountTransfer(this.#lastRender?.data.accountTransferMode,row.account_transfer);return;}
     const estimate = row.cardFx ? row.importe : null;
     if (row.cardFx) row = row.cardFx.original;
     // Caso especial: Reintegros TC consolidados

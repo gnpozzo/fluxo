@@ -32,7 +32,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .finset-kpi-subtext { overflow-wrap: anywhere; }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 767px) {
   #app-sidebar, #app-sidebar.collapsed {
     width: min(288px, calc(100vw - 56px)) !important; height: 100dvh;
     left: 0 !important; transform: translateX(-100%);
@@ -143,4 +143,892 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 @media (prefers-reduced-motion: reduce) {
   #app-sidebar { transition: none !important; }
+}
+
+/* Resumen: cálculo y simulación se abren con clic, teclado o toque. */
+.dashboard-projection-controls {
+  display: grid;
+  gap: .35rem;
+  margin-top: .75rem;
+  text-align: start;
+  min-width: 0;
+}
+.dashboard-projection-controls[hidden],
+.dashboard-projection-refund[hidden] { display: none; }
+.dashboard-projection-controls details { padding: 0 .65rem; border: 1px solid var(--borde, #dbe4f0); border-radius: .75rem; }
+.dashboard-projection-controls summary { padding: .625rem 0; min-height: 42px; cursor: pointer; font-weight: 650; font-size: .9rem; }
+.dashboard-projection-controls summary:focus-visible { outline: 2px solid #335ce6; outline-offset: 3px; }
+.dashboard-projection-controls label { display: block; font-size: .875rem; margin-block: .4rem; }
+.dashboard-projection-controls .input { width: 100%; min-width: 0; font-size: 1rem; }
+.dashboard-projection-lines { margin: .25rem 0 .6rem; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.dashboard-projection-lines div { display: flex; justify-content: space-between; gap: .4rem .75rem; flex-wrap: wrap; padding: .35rem 0; }
+.dashboard-projection-lines dd { margin: 0; }
+.dashboard-projection-lines output { margin-inline-start: .35rem; font-weight: 700; overflow-wrap: anywhere; }
+.dashboard-projection-controls p { margin: .3rem 0 .65rem; }
+#dash-saldo-card .dashboard-saving-tag { color: var(--verde-text); background: var(--verde-tint); border-radius: .55rem; padding: .25rem .5rem; width: fit-content; max-width: 100%; }
+@media (max-width: 600px) {
+  .dashboard-projection-controls summary { min-height: 44px; }
+}
+#dash-projection-pending:empty { display: none; }
+
+
+/* Stitch-inspired responsive shell, applied to the existing views and data. */
+:root:not([data-theme="dark"]) {
+  --fondo: #f7f8fc;
+  --primary: #1b1b66;
+  --primary-hover: #31318b;
+  --primary-tint: #eeedfc;
+  --rojo-text: #be123c;
+  --verde-text: #047857;
+}
+:root { --font-ui: "Instrument Sans", Inter, system-ui, sans-serif; }
+body { font-family: var(--font-ui); }
+.topbar-greeting-title, .finset-kpi-value { font-family: Mulish, var(--font-ui); font-weight: 800; font-variant-numeric: tabular-nums; }
+.finset-kpi-value.positivo { color: var(--verde-text); }
+.finset-kpi-value.negativo { color: var(--rojo-text); }
+#dash-saldo-card { border-color: var(--primary); }
+#dash-saldo-card .dashboard-projection-controls { gap: .2rem; }
+#dash-saldo-card .dashboard-projection-controls details { border: 0; padding: 0; }
+#dash-saldo-card .dashboard-projection-controls summary { color: var(--primary); padding: .2rem 0; min-height: 36px; }
+#dash-saldo-card .dashboard-projection-controls details[open] { border: 1px solid var(--borde); padding: .25rem .65rem; }
+.mobile-nav { display: none; }
+.mobile-nav-button[hidden] { display: none !important; }
+@media (min-width: 768px) and (max-width: 1100px) {
+  :root { --sidebar-w: 80px !important; }
+  #app-sidebar, #app-sidebar.collapsed { transform: none !important; left: 0 !important; width: 80px !important; height: 100dvh; }
+  #app-sidebar .sidebar-collapse-btn, #app-sidebar .sidebar-close, #app-sidebar .sidebar-logo-full, .sidebar-toggle { display: none !important; }
+  #app-sidebar .sidebar-logo-collapsed.logo-light { display: block !important; }
+  [data-theme="dark"] #app-sidebar .sidebar-logo-collapsed.logo-light { display: none !important; }
+  [data-theme="dark"] #app-sidebar .sidebar-logo-collapsed.logo-dark { display: block !important; }
+  #app-sidebar .sidebar-brand { padding: 14px 8px !important; justify-content: center !important; }
+  #app-sidebar .sidebar-logo-collapsed { height: 36px !important; width: 36px !important; }
+  #app-sidebar .sidebar-nav { overflow-y: auto; }
+  #app-sidebar .nav-item { flex-direction: column; justify-content:center !important; align-items:center; min-height: 64px; margin: 3px 5px !important; padding: 8px 2px !important; gap: 4px !important; }
+  #app-sidebar .nav-item svg { margin: 0 !important; width: 20px !important; height: 20px !important; }
+  #app-sidebar .nav-text { display: block !important; font-size: 10px; line-height: 1.15; white-space: normal; text-align: center; max-width: 70px; }
+  .main-wrapper { margin-left: 80px !important; width: calc(100% - 80px) !important; }
+  .sidebar-backdrop { display: none !important; }
+}
+@media (min-width: 1000px) {
+  .ux-view #dash-kpi-grid { grid-template-columns: minmax(0, 1.22fr) repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .mobile-nav { display: flex; flex: 0 0 auto; width: 100%; justify-content: space-around; align-items: stretch; gap: 4px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: var(--superficie); border-top: 1px solid var(--borde); z-index: 30; }
+  .mobile-nav-button { flex: 1; min-width: 0; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--texto-2); padding: 4px; font: 600 11px/1.2 var(--font-ui); cursor: pointer; }
+  .mobile-nav-button.active { color: var(--primary); background: var(--primary-tint); }
+  .mobile-nav-button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .mobile-nav-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .ux-view #dash-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ux-view #dash-saldo-card { grid-column: 1 / -1; }
+  .ux-view #dash-kpi-grid #dash-saldo-val { font-size: clamp(26px, 8vw, 36px) !important; }
+  .ux-view #dash-kpi-grid .finset-kpi-value { font-size: clamp(16px, 4.6vw, 24px) !important; }
+  #dash-kpi-grid .finset-kpi-header { gap: 6px; }
+  #dash-kpi-grid .finset-kpi-title { font-size: 12px; }
+  #dash-kpi-grid .finset-kpi-icon { width: 30px; height: 30px; }
+  #dash-kpi-grid .finset-kpi-card { min-width: 0; padding: 12px; }
+  #dash-saldo-card .dashboard-projection-controls summary { min-height: 44px; }
+}
+@media (max-width: 359px) {
+  .mobile-nav-button { font-size: 10px; }
+  #dash-kpi-grid .finset-kpi-header .finset-arrow-btn { display: none; }
+}
+
+.dashboard-context-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; margin:0 0 10px; }
+.dashboard-context-actions button[hidden], .dashboard-welcome[hidden] {display:none !important;}
+.dashboard-welcome { margin-bottom:10px; padding:12px 16px; border:1px solid var(--borde); border-radius:14px; background:var(--primary-tint); color:var(--texto); display:flex; align-items:center; gap:12px; justify-content:space-between; }
+.dashboard-welcome p { margin: 3px 0 0; font-size:12px; line-height:1.45; }
+.dashboard-welcome button { flex-shrink:0; }
+.account-overview-total { font-size:20px; font-weight:800; padding:12px; background:var(--primary-tint); border-radius:12px; overflow-wrap:anywhere; }
+.account-overview-list { display:grid; gap:8px; margin-top:12px; }
+.account-overview-row { display:flex; align-items:center; justify-content:space-between; gap:8px 16px; flex-wrap:wrap; padding:12px 0; border-bottom:1px solid var(--borde); }
+.account-overview-row small {display:block; color:var(--texto-2); margin-top:4px; }
+.account-overview-warning { color:var(--amarillo-text); }
+.account-transfer-simulation { display:grid; gap:8px; margin-top:18px; }
+.account-transfer-simulation h3 { margin:0; font-size:16px; }
+@media(max-width:767px){ .dashboard-welcome { flex-direction:column; align-items:flex-start; } .dashboard-context-actions button { min-height:44px; } }
+
+.spending-limits { margin-bottom:var(--panel-gap); }
+.spending-limit-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:12px; }
+.spending-limit-item { display:grid; gap:6px; min-width:0; padding:10px 12px; border:1px solid var(--borde); border-radius:12px; }
+.spending-limit-heading { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
+.spending-limit-description { font-size:12px; color:var(--texto-2); overflow-wrap:anywhere; }
+.spending-limit-item progress { width:100%; height:8px; border:0; border-radius:999px; accent-color:var(--verde); }
+.spending-limit-item progress[data-state=near] { accent-color:var(--amarillo-text); }
+.spending-limit-item progress[data-state=over] { accent-color:var(--rojo-text); }
+.spending-limits-form { display:grid; gap:10px; }
+.spending-limits-form label { display:grid; gap:4px; font-size:13px; }
+.spending-limits-form .input { width:100%; min-height:44px; }
+
+/* Avoid a visible sliver of the inactive drawer when resizing or rotating. */
+.main-wrapper { transition: none !important; }
+@media (max-width:767px) {
+  #app-sidebar:not(.sidebar-open) { visibility:hidden; }
+  #app-sidebar.sidebar-open { visibility:visible; }
+}
+@media (max-width:767px) {
+  .mobile-nav-button { min-height:54px; }
+  #dash-kpi-grid .finset-kpi-card { align-content:start; }
+  #dash-kpi-grid .finset-kpi-title-wrap { gap:6px; }
+}
+
+/* Mobile navigation: one bottom bar; the secondary destinations open a bottom sheet. */
+@media (max-width:767px) {
+  .app-header #sidebar-toggle {display:none !important;}
+  #app-sidebar,#app-sidebar.collapsed {
+    position:fixed !important; top:auto !important; bottom:0 !important; left:0 !important; right:0 !important;
+    width:100% !important; height:auto !important; max-height:min(82dvh,640px) !important;
+    border-radius:24px 24px 0 0; border:0; box-shadow:0 -12px 44px rgba(17,24,39,.17);
+    transform:translateY(101%) !important; transition:transform .18s ease !important;
+  }
+  #app-sidebar.sidebar-open {transform:translateY(0) !important;}
+  #app-sidebar .sidebar-brand {min-height:62px; padding:14px 54px 10px 20px !important;}
+  #app-sidebar .sidebar-brand::before {content:"";position:absolute;top:5px;left:calc(50% - 16px);width:32px;height:4px;background:var(--borde);border-radius:20px;}
+  #app-sidebar .sidebar-nav {padding:6px 8px; flex:0 1 auto;}
+  #app-sidebar .nav-item {margin:4px 8px!important; min-height:48px;}
+  #app-sidebar .sidebar-footer {padding:4px 8px max(8px,env(safe-area-inset-bottom));}
+  #dash-kpi-grid #dash-kpi-card-ingresos .finset-kpi-header,
+  #dash-kpi-grid #dash-kpi-card-gastos .finset-kpi-header {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px;}
+  #dash-kpi-grid .finset-kpi-title-wrap {gap:5px;}
+  #dash-kpi-grid #dash-kpi-card-ingresos .finset-kpi-icon,
+  #dash-kpi-grid #dash-kpi-card-gastos .finset-kpi-icon {width:24px;height:24px;flex:0 0 24px;}
+  #dash-kpi-grid #dash-kpi-card-ingresos .finset-arrow-btn,
+  #dash-kpi-grid #dash-kpi-card-gastos .finset-arrow-btn {width:28px; height:28px; padding:0;}
+  #dash-kpi-grid #dash-kpi-card-ingresos .finset-kpi-title,
+  #dash-kpi-grid #dash-kpi-card-gastos .finset-kpi-title {display:flex;align-items:center;flex-wrap:wrap;font-size:12px;line-height:1.2;gap:1px;}
+  #dash-kpi-grid .finset-kpi-footer .finset-kpi-subtext {flex-basis:100%;font-size:11px;}
+  #dash-saldo-card .dashboard-projection-controls {display:flex;flex-wrap:wrap;gap:4px 12px;}
+  #dash-projection-pending {flex:1 1 100%;}
+  #dash-saldo-card .dashboard-projection-controls details:not([open]) {flex:1 1 110px;min-width:0;}
+  #dash-saldo-card .dashboard-projection-controls details[open] {flex:1 1 100%;}
+  #dash-saldo-card .dashboard-projection-controls summary {min-height:34px;font-size:13px;}
+}
+@media (pointer:coarse), (max-width:767px) {.chart-filter-keyboard-hint {display:none;}}
+
+/* Cards · Stitch financial overview and actionable monthly budget. */
+.tc-month-heading {display:flex;align-items:flex-end;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;margin:6px 0 14px;}
+.tc-month-heading h2 {font:800 22px/1.2 Mulish,var(--font-ui);color:var(--texto);margin:0 0 4px;}
+.tc-month-heading p {font-size:12px;color:var(--texto-2);margin:0;}
+.tc-month-heading label {display:grid;gap:4px;font-size:12px;font-weight:700;color:var(--texto-2);min-width:min(100%,240px);}
+#tc-card-picker {width:100%;min-height:44px;font-size:14px;font-weight:650;border-radius:12px;}
+#vista-tarjetas #tc-scorecards-grid {gap:12px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr);}
+#vista-tarjetas #tc-card-kpi-tope {border-color:var(--primary);}
+.tc-limit-target {font-size:11px;color:var(--texto-2);font-weight:600;}
+.tc-limit-metrics {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;border-top:1px solid var(--borde);padding-top:8px;}
+.tc-limit-metrics div {display:grid;gap:3px;min-width:0;}
+.tc-limit-metrics span,.tc-limit-note {font-size:11px;color:var(--texto-2);}
+.tc-limit-metrics strong {font-size:15px;overflow-wrap:anywhere;}
+.tc-limit-note {margin:6px 0 0;line-height:1.35;}
+#tc-limit-bar {margin:6px 0;}
+#tc-edit-limit {color:var(--primary);font-weight:700;}
+.tc-more-actions {position:relative;order:3;}
+.tc-more-actions summary {display:grid;place-items:center;min-height:36px;min-width:36px;border-radius:10px;border:1px solid var(--borde);cursor:pointer;font-size:20px;list-style:none;}
+.tc-more-actions summary::-webkit-details-marker {display:none;}
+.tc-more-actions[open] > button {position:absolute;z-index:8;right:0;top:calc(100% + 4px);min-width:max-content;background:var(--superficie);box-shadow:0 4px 20px rgba(0,0,0,.15);}
+#vista-tarjetas #tc-btn-nuevo-inline {order:0;}
+#vista-tarjetas #tc-btn-importar-inline {order:1;}
+#vista-tarjetas #tc-widget-cards-panel .tc-card-pill {cursor:default;}
+#vista-tarjetas #tc-widget-cards-panel .ux-source-note {line-height:1.45;}
+@media (max-width:1100px) {
+  #vista-tarjetas #tc-scorecards-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+  #tc-card-kpi-tope {grid-column:1/-1;}
+}
+@media (max-width:767px) {
+  .tc-month-heading {margin:4px 0 12px;align-items:stretch;gap:8px;}
+  .tc-month-heading label {width:100%;}
+  #vista-tarjetas #tc-scorecards-grid {gap:10px;margin-bottom:14px!important;}
+  #vista-tarjetas #tc-card-kpi-ars,#vista-tarjetas #tc-card-kpi-usd {padding:12px;min-height:0;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-header,#vista-tarjetas #tc-card-kpi-usd .finset-kpi-header {gap:4px;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-title,#vista-tarjetas #tc-card-kpi-usd .finset-kpi-title {font-size:12px;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-icon,#vista-tarjetas #tc-card-kpi-usd .finset-kpi-icon {width:25px;height:25px;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-value,#vista-tarjetas #tc-card-kpi-usd .finset-kpi-value {font-size:clamp(15px,4.6vw,25px)!important;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-subtext,#vista-tarjetas #tc-card-kpi-usd .finset-kpi-subtext {font-size:11px;flex:1 1 100%;}
+  #vista-tarjetas #tc-card-kpi-tope .finset-kpi-header {flex-wrap:nowrap;}
+  #vista-tarjetas .tc-header-actions {margin:6px 0!important;}
+  #vista-tarjetas .tc-header-actions > button,#vista-tarjetas .tc-more-actions summary,#tc-edit-limit {min-height:44px;}
+  #vista-tarjetas .tc-header-actions > button {flex:1;white-space:nowrap;}
+  #vista-tarjetas .tc-more-actions summary {width:44px;}
+}
+@media (max-width:767px) {
+  #vista-tarjetas #tc-card-kpi-ars .finset-arrow-btn {display:none;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-title-wrap,
+  #vista-tarjetas #tc-card-kpi-usd .finset-kpi-title-wrap {display:flex;align-items:center;gap:5px;flex:1 1 auto;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-title,
+  #vista-tarjetas #tc-card-kpi-usd .finset-kpi-title {font-size:12px!important;line-height:1.3;display:flex;flex-wrap:wrap;align-items:center;gap:2px;}
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-header,
+  #vista-tarjetas #tc-card-kpi-usd .finset-kpi-header {min-height:42px;}
+  #vista-tarjetas #tc-card-kpi-ars,#vista-tarjetas #tc-card-kpi-usd {align-content:start;}
+}
+@media (max-width:359px) {
+  #vista-tarjetas #tc-card-kpi-ars .finset-kpi-icon,
+  #vista-tarjetas #tc-card-kpi-usd .finset-kpi-icon {display:none;}
+}
+@media (max-width:767px) {
+  #toast-container,.toast-container {bottom:calc(78px + env(safe-area-inset-bottom));right:12px;width:calc(100vw - 24px);}
+  #app-sidebar .nav-item {width:calc(100% - 16px)!important;}
+}
+@media (max-width:767px) {
+  #toast-container .toast.toast-leaving {pointer-events:none;}
+}
+@media (max-width:767px) {
+  /* Success notices are informational: they never intercept the next action. */
+  #toast-container .toast-success {pointer-events:none;}
+  #toast-container .toast-success:not(.toast-leaving) .toast-close {pointer-events:auto;}
+}
+
+/* Contextual financial goals: no duplicated planning panels in Resumen. */
+.dash-balance-info {border:1.5px solid var(--primary);border-radius:50%;background:transparent;color:var(--primary);font:700 12px/1 var(--font-ui);width:22px;height:22px;flex:0 0 22px;display:grid;place-items:center;cursor:pointer;padding:0;}
+.dash-balance-info:disabled {opacity:.5;cursor:default;}
+.dash-balance-info:focus-visible {outline:2px solid var(--primary);outline-offset:3px;}
+.balance-detail-lines {display:grid;gap:10px;margin:16px 0;}
+.balance-detail-lines>div {display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14px;}
+.balance-detail-lines dt {color:var(--texto-2);}
+.balance-detail-lines dd {margin:0;font-weight:700;text-align:right;white-space:nowrap;}
+.balance-detail-lines .balance-detail-total {padding-top:12px;border-top:1px solid var(--borde);font-size:16px;}
+.balance-detail-total dt,.balance-detail-total dd {color:var(--texto);font-weight:800;}
+#dash-conversion-val[hidden],.spending-objective-inline[hidden],.savings-monthly-progress[hidden],.objective-row[hidden] {display:none!important;}
+.spending-objectives-link {justify-self:start;align-self:flex-start;background:none;border:0;padding:4px 0;color:var(--primary);font:650 12px/1.35 var(--font-ui);cursor:pointer;text-align:left;}
+.spending-objectives-link:hover {text-decoration:underline;}
+.spending-objective-inline {margin-top:6px;padding-top:8px;border-top:1px solid var(--borde);}
+.spending-objective-progress {display:grid;gap:4px;min-width:0;}
+.spending-objective-caption {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 6px;font-size:11px;color:var(--texto-2);}
+.spending-objective-caption strong {font-variant-numeric:tabular-nums;color:var(--texto);}
+.spending-objective-progress progress,.savings-monthly-progress progress {width:100%;height:7px;border:0;border-radius:999px;accent-color:var(--verde);}
+.spending-objective-progress progress[data-state=near] {accent-color:var(--amarillo-text);}
+.spending-objective-progress progress[data-state=over] {accent-color:var(--rojo-text);}
+.spending-objective-progress small {font-size:11px;color:var(--texto-2);line-height:1.3;}
+.finset-cat-accordion > .spending-objective-progress {margin:4px 12px 8px;padding:7px 10px;border-radius:10px;background:var(--fondo);}
+.spending-objectives-form {display:grid;gap:12px;}
+.objective-search,.objective-repeat {display:grid;gap:4px;font-size:13px;font-weight:650;}
+.objective-list {display:grid;gap:0;max-height:min(48vh,420px);overflow-y:auto;overscroll-behavior:contain;}
+.objective-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--borde);align-items:center;}
+.objective-controls {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:6px;}
+.objective-row .input,.objective-search .input,.objective-repeat .input {width:100%;min-width:0;min-height:44px;}
+.objective-equivalent {grid-column:2;font-size:11px;color:var(--texto-2);}
+.objective-equivalent:empty {display:none;}
+.savings-monthly-card {padding:18px 20px;margin-bottom:14px;border-color:var(--primary);}
+.savings-monthly-header {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.savings-monthly-value {margin:14px 0 2px;font:800 clamp(24px,6vw,35px)/1.2 Mulish,var(--font-ui);color:var(--texto);font-variant-numeric:tabular-nums;}
+.savings-monthly-caption,.savings-monthly-progress small {font-size:12px;color:var(--texto-2);}
+.savings-monthly-progress {display:grid;gap:8px;margin-top:16px;}
+.savings-monthly-label {display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--texto);}
+.savings-section-title {font:700 15px/1.4 var(--font-ui);margin:4px 0 10px;color:var(--texto-2);}
+#aho-scorecards-grid {gap:10px;}
+@media(max-width:767px){
+  .objective-row {grid-template-columns:minmax(0,1fr);gap:5px;}
+  .objective-equivalent {grid-column:1;}
+  .spending-objectives-link {min-height:36px;padding-bottom:0;}
+  #dash-saldo-card .finset-kpi-title-wrap {gap:5px;}
+  #dash-saldo-card .dash-balance-info {width:26px;height:26px;flex-basis:26px;}
+  #aho-scorecards-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+  #aho-card-kpi-consol {grid-column:1/-1;}
+  #aho-scorecards-grid .finset-kpi-title {font-size:12px!important;line-height:1.2;}
+  #aho-scorecards-grid .finset-kpi-icon {width:24px;height:24px;flex-basis:24px;}
+  #aho-scorecards-grid .finset-kpi-value {font-size:clamp(16px,4.8vw,24px)!important;}
+  #aho-scorecards-grid .finset-arrow-btn {display:none;}
+  #aho-scorecards-grid .finset-kpi-subtext {font-size:11px;flex:1 1 100%;}
+  #aho-scorecards-grid .finset-kpi-card {padding:12px;}
+  .savings-monthly-card {padding:14px;}
+  #aho-planificar-ahorro {min-height:40px;}
+}
+#tc-card-kpi-tope.tc-optional-goal {border-color:var(--borde);}
+#tc-card-kpi-tope.tc-optional-goal > :not(.finset-kpi-header) {display:none!important;}
+#dash-tc-limit-wrap[hidden] {display:none!important;}
+@media(max-width:767px){#tc-card-kpi-tope.tc-optional-goal {padding:12px;}}
+#dash-saldo-card .dash-balance-info {min-width:26px!important;min-height:26px!important;max-height:26px!important;border-radius:50%!important;}
+#dash-kpi-grid #dash-kpi-card-ingresos,#dash-kpi-grid #dash-kpi-card-gastos {justify-content:flex-start;gap:4px;}
+#dash-kpi-grid #dash-kpi-card-ingresos .finset-kpi-header,#dash-kpi-grid #dash-kpi-card-gastos .finset-kpi-header {min-height:32px;margin-bottom:10px;}
+.spending-objective-progress progress,.savings-monthly-progress progress {appearance:none;-webkit-appearance:none;overflow:hidden;background:var(--borde);}
+.spending-objective-progress progress::-webkit-progress-bar,.savings-monthly-progress progress::-webkit-progress-bar {background:var(--borde);border-radius:999px;}
+.spending-objective-progress progress::-webkit-progress-value,.savings-monthly-progress progress::-webkit-progress-value {background:var(--verde);border-radius:999px;}
+.spending-objective-progress progress[data-state=near]::-webkit-progress-value {background:var(--amarillo-text);}
+.spending-objective-progress progress[data-state=over]::-webkit-progress-value {background:var(--rojo-text);}
+.spending-objective-progress progress::-moz-progress-bar,.savings-monthly-progress progress::-moz-progress-bar {background:var(--verde);border-radius:999px;}
+
+/* Resumen: mobile-first hierarchy from the approved first-use prototype.
+   Use the actual ledger and existing navigation, not a static HTML replica. */
+.dash-first-use-guide,.dash-ledger-toggle{display:none}
+.dash-available-line{display:flex;justify-content:flex-end;align-items:baseline;gap:8px;flex-wrap:wrap}
+.dash-balance-deficit{display:inline-flex;padding:4px 9px;border-radius:999px;font-weight:700;font-size:11px;color:var(--rojo-text);background:var(--rojo-bg,var(--fondo));border:1px solid currentColor}
+#dash-widget-movimientos > .chart-filter-status{margin-top:8px}
+#dash-widget-movimientos > .chart-filter-status[data-active="false"]{display:none}
+@media(max-width:767px){
+  #vista-dashboard .finset-dashboard{gap:16px;padding-bottom:14px}
+  #vista-dashboard .finset-kpi-card,#vista-dashboard .finset-card{border-radius:16px;box-shadow:0 1px 2px rgba(27,27,102,.045)}
+  #vista-dashboard .finset-kpi-card:hover{transform:none}
+  #vista-dashboard .dash-first-use-guide:not([hidden]){display:grid;gap:6px;background:var(--primary-tint);border:1px solid var(--borde);border-radius:16px;padding:11px 13px;margin:0}
+  .dash-guide-heading{display:flex;align-items:center;gap:8px;color:var(--primary);font-size:13px}
+  .dash-guide-mark{font-size:17px;line-height:1}
+  .dash-guide-heading strong{flex:1;min-width:0}
+  #vista-dashboard .dash-guide-heading button{background:transparent;border:0;color:var(--texto-2);font-size:22px;line-height:1;min-width:34px;min-height:34px}
+  .dash-first-use-guide p{margin:0;font-size:12px;line-height:1.5;color:var(--texto-2)}
+  #vista-dashboard #dash-guide-ok{justify-self:end;min-height:36px;color:var(--primary);font-weight:700;border:0;background:transparent;padding:0 8px;border-radius:8px}
+  #vista-dashboard #dash-kpi-grid{gap:9px}
+  #vista-dashboard #dash-saldo-card{padding:14px 15px;min-height:0;gap:9px;border:1px solid var(--borde)}
+  #vista-dashboard #dash-saldo-card .finset-kpi-header{margin:0;flex-wrap:nowrap;align-items:center}
+  #vista-dashboard #dash-saldo-card .finset-kpi-title{font-size:13px;font-weight:650}
+  #vista-dashboard #dash-saldo-card #dash-saldo-val{font-size:clamp(25px,7.4vw,34px)!important;font-weight:800;line-height:1.16}
+  #vista-dashboard .dash-available-line{justify-content:space-between;align-items:center}
+  #vista-dashboard #dash-kpi-grid .finset-kpi-value{text-align:left}
+  #vista-dashboard #dash-kpi-card-ingresos,#vista-dashboard #dash-kpi-card-gastos{padding:12px;min-height:112px;gap:5px}
+  #vista-dashboard #dash-kpi-card-ingresos .finset-kpi-header,#vista-dashboard #dash-kpi-card-gastos .finset-kpi-header{min-height:30px;margin-bottom:4px;gap:1px}
+  #vista-dashboard #dash-kpi-card-ingresos .finset-kpi-value,#vista-dashboard #dash-kpi-card-gastos .finset-kpi-value{font-size:clamp(15px,4.6vw,23px)!important;line-height:1.2}
+  #vista-dashboard #dash-kpi-grid .finset-kpi-footer{gap:3px;justify-content:flex-start;align-items:center}
+  #vista-dashboard #dash-kpi-grid .finset-kpi-footer .finset-kpi-subtext{font-size:10.5px!important;line-height:1.3;flex:0 0 100%}
+  #vista-dashboard .finset-trend-pill{font-size:10.5px;line-height:1.3;padding:3px 6px}
+  #vista-dashboard #dash-spending-objectives-edit{min-height:34px;font-size:12px;line-height:1.25;padding:5px 0}
+  #vista-dashboard .ux-analytics-layout,#vista-dashboard .ux-analytics-charts{gap:16px;margin-bottom:0}
+  #vista-dashboard .ux-auxiliary-panels{display:none}
+  #vista-dashboard #dash-widget-movimientos,#vista-dashboard #dash-widget-categories,#vista-dashboard #dash-widget-moneyflow{padding:13px 12px}
+  #vista-dashboard #dash-widget-movimientos .finset-card-header{gap:9px}
+  #vista-dashboard #dash-widget-movimientos .dh-drilldown-left{min-width:0!important}
+  #vista-dashboard #dash-mov-badge .dh-badge-dot{display:none}
+  #vista-dashboard #dash-mov-title{font-size:16px;font-weight:750}
+  #vista-dashboard #dash-mov-summary{margin-top:4px;font-size:11px!important}
+  #vista-dashboard .ux-summary-mov-header{grid-template-columns:minmax(0,1fr) auto!important;align-items:center}
+  #vista-dashboard .ux-summary-mov-header>.dh-drilldown-left{grid-column:1;grid-row:1}
+  #vista-dashboard .ux-summary-mov-header>#dash-btn-nuevo-movimiento{grid-column:1;grid-row:2;justify-self:start;font-size:12px;min-height:40px;border-radius:10px;padding:7px 12px}
+  #vista-dashboard .ux-summary-mov-header>#dash-account-transfer{grid-column:2;grid-row:2;justify-self:end;min-height:40px;border-radius:10px;font-size:12px;padding:7px 12px}
+  #vista-dashboard .ux-summary-mov-header>.finset-card-actions{grid-column:1/-1;grid-row:3;gap:8px}
+  #vista-dashboard .dh-search-box{border-radius:10px}
+  #vista-dashboard .ux-filter-trigger{border-radius:10px}
+  #vista-dashboard #dash-mov-list{margin-top:8px!important}
+  #vista-dashboard .dash-recent-movements{display:grid;gap:0}
+  #vista-dashboard .dash-preview-row{padding:9px 2px!important;min-height:60px;grid-template-columns:minmax(0,1fr) minmax(74px,auto)!important;grid-template-areas:"main amount" "medio medio"!important;gap:4px 7px!important;border-bottom:1px solid var(--borde);border-radius:0!important;align-items:center}
+  #vista-dashboard .dash-preview-row .dh-item-icon{width:30px;height:30px;min-width:30px;flex-basis:30px;border-radius:9px}
+  #vista-dashboard .dash-preview-row .dh-col-main{min-width:0}
+  #vista-dashboard .dash-preview-row .dh-row-desc{font-size:12px!important;line-height:1.35;word-break:break-word}
+  #vista-dashboard .dash-preview-row .dh-row-date{font-size:10.5px!important;line-height:1.3}
+  #vista-dashboard .dash-preview-row .dh-col-amount{font-weight:700;font-size:12px!important;align-self:center;white-space:nowrap}
+  #vista-dashboard .dash-preview-row .dh-col-medio{display:flex;flex-direction:row;align-items:center;justify-content:flex-end}
+  #vista-dashboard .dash-preview-row .dh-pill-medio{margin-right:auto;font-size:10px}
+  #vista-dashboard .dash-preview-row .operation-badge{font-size:9.5px;padding:2px 4px}
+  #vista-dashboard .dash-ledger-toggle{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-top:9px;border:1px solid var(--borde);border-radius:10px;font:650 13px/1.2 var(--font-ui);color:var(--primary);background:var(--primary-tint);cursor:pointer}
+  #vista-dashboard .dash-ledger-toggle .icon{width:14px;height:14px}
+  #vista-dashboard .chart-filter-status{margin-top:6px}
+  #vista-dashboard .chart-filter-status>span{display:none}
+  #vista-dashboard #dash-widget-moneyflow .finset-card-header{gap:8px}
+  .main-wrapper:has(#vista-dashboard.active) .app-header #topbar-btn-nuevo{border-radius:10px!important}
+}
+@media(min-width:375px) and (max-width:767px){
+  .main-wrapper:has(#vista-dashboard.active) #topbar-btn-nuevo{width:auto!important;min-width:70px;gap:4px;padding:0 9px!important}
+  .main-wrapper:has(#vista-dashboard.active) #topbar-btn-nuevo>span{display:inline;font-size:12px}
+}
+@media(max-width:359px){
+  #vista-dashboard #dash-saldo-card .finset-kpi-header{flex-wrap:wrap}
+  #vista-dashboard .dash-preview-row .dh-col-amount{font-size:11px!important}
+  #vista-dashboard #dash-mov-summary{font-size:10.5px!important}
+}
+@media(max-width:767px){
+  #vista-dashboard .ux-summary-mov-header>#dash-btn-nuevo-movimiento{display:none}
+  #vista-dashboard .ux-summary-mov-header>#dash-account-transfer{grid-column:2;grid-row:1}
+  #vista-dashboard .ux-summary-mov-header>.finset-card-actions{grid-row:2}
+  #vista-dashboard .ux-summary-mov-header:not(:has(#dash-account-transfer:not([hidden])))>.dh-drilldown-left{grid-column:1/-1}
+}
+@media(max-width:767px){
+  #vista-dashboard .dash-ledger-collapse{margin:0 0 10px}
+  .main-wrapper:has(#vista-dashboard.active) .topbar-quick-add-menu{position:fixed;top:54px;right:12px;left:auto;width:min(310px,calc(100vw - 24px));max-height:calc(100dvh - 140px);overflow:auto}
+}
+@media(max-width:767px){
+  #vista-dashboard #dash-kpi-grid .finset-kpi-value{margin-bottom:1px}
+  #vista-dashboard .dash-balance-deficit{border-color:transparent;background:color-mix(in srgb,var(--rojo) 10%,var(--superficie))}
+  #vista-dashboard .dash-preview-row{background:transparent!important;border:0!important;border-bottom:1px solid var(--borde)!important;box-shadow:none!important;min-height:0;gap:3px 7px!important}
+  #vista-dashboard .dash-preview-row:hover{transform:none;background:var(--superficie-hover)!important}
+  #vista-dashboard .dash-preview-row .dh-row-date{color:var(--texto-2)}
+  #vista-dashboard .dash-preview-row .dh-col-medio:empty{display:none}
+  #vista-dashboard .dash-preview-row .dh-col-medio .btn-toggle-pago{min-height:34px;padding:3px 8px}
+}
+
+/* Desktop Resumen follows the mockup's two-column layout. */
+@media (min-width: 1201px) {
+  #vista-dashboard .finset-dashboard {
+    --panel-gap: 16px;
+    --panel-padding: 18px;
+    --panel-radius: 12px;
+    gap: var(--panel-gap);
+  }
+  #vista-dashboard #dash-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--panel-gap);
+    margin-bottom: 0;
+  }
+  #vista-dashboard #dash-saldo-card { border-color: var(--borde); justify-content: flex-start; gap: 4px; }
+  #vista-dashboard #dash-kpi-grid .finset-kpi-header { margin-bottom: 12px; }
+  #vista-dashboard .finset-kpi-card { box-shadow: none; }
+  #vista-dashboard .finset-kpi-card:hover { transform: none; }
+  #vista-dashboard .finset-kpi-value { text-align: left; }
+  #vista-dashboard .dash-available-line { justify-content: space-between; }
+
+  #vista-dashboard .ux-analytics-layout {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    margin-bottom: 0;
+  }
+  #vista-dashboard .ux-analytics-charts { display: contents; }
+  #vista-dashboard #dash-widget-movimientos { grid-area: 1 / 1; }
+  #vista-dashboard #dash-widget-categories { grid-area: 1 / 2; }
+  #vista-dashboard #dash-widget-moneyflow { grid-area: 2 / 1 / 3 / -1; }
+
+  #vista-dashboard .ux-summary-mov-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  #vista-dashboard .ux-summary-mov-header > #dash-account-transfer { grid-column: 2; }
+  #vista-dashboard .ux-summary-mov-header > #dash-btn-nuevo-movimiento { display: none; }
+  #vista-dashboard #dash-mov-badge {
+    background: transparent;
+    color: var(--texto);
+    padding: 0;
+    border: 0;
+  }
+  #vista-dashboard #dash-mov-badge .dh-badge-dot { display: none; }
+  #vista-dashboard .ux-summary-mov-header .dh-search-box {
+    order: -1;
+    flex: 1 1 150px;
+    min-width: 0;
+    border-radius: var(--r-full);
+  }
+  #vista-dashboard #dash-mov-search { width: 100% !important; min-width: 0; }
+  #vista-dashboard .ux-summary-mov-header .ux-filter-trigger { border-radius: var(--r-full); }
+
+  #vista-dashboard .dash-first-use-guide:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--borde);
+    border-radius: var(--panel-radius);
+    background: var(--primary-tint);
+  }
+  #vista-dashboard .dash-guide-heading { display: flex; align-items: center; gap: 8px; color: var(--primary); }
+  #vista-dashboard #dash-guide-close { display: none; }
+  #vista-dashboard .dash-first-use-guide p { flex: 1 1 240px; margin: 0; color: var(--texto-2); }
+  #vista-dashboard #dash-guide-ok {
+    min-height: 34px;
+    padding: 4px 14px;
+    border: 1px solid var(--borde);
+    border-radius: var(--r-full);
+    background: var(--superficie);
+    color: var(--texto);
+    cursor: pointer;
+  }
+
+  .main-wrapper:has(#vista-dashboard.active) .app-header { column-gap: 16px; }
+  .main-wrapper:has(#vista-dashboard.active) .app-header-left { flex: 0 0 auto; }
+  .main-wrapper:has(#vista-dashboard.active) .app-header-center { justify-content: flex-start; }
+}
+
+/* Movement filters slide over the Resumen from the right. */
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: 0 !important;
+  background: rgb(17 24 39 / 44%);
+  backdrop-filter: none;
+  visibility: hidden;
+  transition: opacity .2s ease, visibility .2s;
+}
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas).modal-open { visibility: visible; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-dialog {
+  width: min(420px, 100vw) !important;
+  max-width: 100% !important;
+  max-height: 100dvh;
+}
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-content {
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  border-block: 0;
+  border-right: 0;
+  transform: translateX(100%);
+  transition: transform .24s ease;
+}
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas).modal-open .modal-content { transform: translateX(0); }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) :is(.modal-header, .modal-footer) { flex: none; padding: 14px 20px; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-header { gap: 10px; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-title { display: flex; align-items: center; gap: 6px; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-header .modal-x { border-radius: 50%; background: var(--fondo); }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-body { flex: 1; min-height: 0; padding: 16px 20px; }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-footer { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+:is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-confirm { width: 100%; min-height: 42px; }
+.dash-filter-reset { margin-inline-start: auto; padding: 8px 2px; border: 0; color: var(--primary); background: transparent; cursor: pointer; font-size: 12px; }
+.dash-filter-count {
+  display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding-inline: 4px;
+  border-radius: 999px; background: var(--primary); color: var(--on-primary, white); font-size: 10px;
+}
+.dash-filter-form { display: grid; gap: 18px; }
+.dash-filter-form fieldset { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.dash-filter-form legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 650; }
+.dash-filter-choice {
+  position: relative; display: inline-flex; align-items: center; gap: 8px;
+  min-height: 30px; padding: 4px 10px; border: 1px solid var(--borde); border-radius: 999px;
+  background: var(--fondo); color: var(--texto); font-size: 12px; cursor: pointer;
+}
+.dash-filter-choice input { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; }
+.dash-filter-choice:has(input:checked) {
+  background: color-mix(in srgb, var(--primary) 9%, var(--superficie));
+  border-color: color-mix(in srgb, var(--primary) 60%, var(--borde));
+  color: var(--texto);
+}
+.dash-filter-choice:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.dash-filter-form .dash-filter-segment { display: block; }
+.dash-filter-segment-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 7%, var(--superficie));
+}
+.dash-filter-segment .dash-filter-choice { justify-content: center; min-height: 28px; border: 0; background: transparent; }
+.dash-filter-segment .dash-filter-choice:has(input:checked) { background: var(--superficie); font-weight: 650; }
+.dash-filter-form .dash-filter-views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dash-filter-views .dash-filter-choice { border-radius: 12px; min-height: 54px; background: var(--superficie); }
+.dash-filter-views .dash-filter-choice span { font-weight: 650; }
+.dash-filter-views .icon { width: 18px; height: 18px; color: var(--primary); }
+.dash-filter-choice .category-icon { width: 14px; height: 14px; }
+.dash-filter-views small { display: block; font-weight: 400; color: var(--texto-2); }
+.dash-filter-form .dash-filter-order { display: grid; gap: 0; }
+.dash-filter-order .dash-filter-choice { justify-content: space-between; border-radius: 0; min-height: 36px; }
+.dash-filter-order .dash-filter-choice:first-of-type { border-radius: 10px 10px 0 0; }
+.dash-filter-order .dash-filter-choice:last-of-type { border-radius: 0 0 10px 10px; }
+.dash-filter-order .dash-filter-choice + .dash-filter-choice { border-top: 0; }
+.dash-filter-order .dash-filter-choice:has(input:checked) { background: var(--fondo); border-color: var(--borde); }
+.dash-filter-order .dash-filter-choice input {
+  position: static; order: 1; opacity: 1; width: 14px; height: 14px; min-height: 14px;
+  accent-color: var(--primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas), :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-content { transition: none; }
+}
+
+#vista-dashboard .dash-flow-controls, #vista-dashboard .dash-flow-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#vista-dashboard .dash-flow-navigation button {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  color: var(--primary);
+  background: var(--superficie);
+}
+#vista-dashboard .dash-flow-controls .fintech-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  font-size: 12px !important;
+}
+#vista-dashboard .dash-flow-controls .icon,
+#vista-dashboard .dash-ledger-toggle .icon {
+  width: 14px;
+  height: 14px;
+}
+#vista-dashboard .dash-ledger-toggle { gap: 6px; }
+#vista-dashboard #dash-account-transfer { gap: 6px; }
+#vista-dashboard #dash-first-use-guide:not([hidden]) {
+  background: color-mix(in srgb, var(--primary) 6%, var(--superficie));
+}
+#vista-dashboard .dash-guide-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 8px;
+  color: var(--primary);
+  background: var(--superficie);
+}
+#vista-dashboard .dash-balance-info .icon { width: 15px; height: 15px; }
+#vista-dashboard .dash-balance-info { border-color: var(--borde); }
+#vista-dashboard .finset-kpi-icon.icon-navy {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, var(--superficie));
+}
+#vista-dashboard .dh-item-icon.icon-green {
+  color: var(--verde-text);
+  background: var(--verde-tint);
+}
+#vista-dashboard .dh-item-icon.icon-red {
+  color: var(--rojo-text);
+  background: var(--rojo-tint, var(--rojo-bg));
+}
+.admin-category-name, .admin-category-field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.admin-category-field input { flex: 1; min-width: 0; }
+.admin-category-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border: 1px solid var(--borde);
+  border-radius: 9px;
+  color: var(--primary);
+  background: var(--primary-tint);
+}
+#vista-dashboard .dash-recent-movements .dh-drill-row {
+  background: transparent; border: 0; border-bottom: 1px solid var(--borde);
+  border-radius: 0; box-shadow: none; transform: none;
+}
+#vista-dashboard .dash-recent-movements .dh-drill-row:hover { background: var(--superficie-hover); }
+#vista-dashboard .dash-ledger-toggle {
+  display: flex; justify-content: center; align-items: center; width: 100%;
+  margin-top: 8px; border: 1px solid var(--borde); border-radius: var(--r-full);
+  background: var(--fondo); color: var(--texto); font-size: 12px; font-weight: 650; cursor: pointer;
+}
+@media (min-width: 768px) {
+  #vista-dashboard .dash-recent-movements .dh-drill-row { padding: 4px 2px; min-height: 41px; }
+  #vista-dashboard .dash-recent-movements .dh-item-icon { width: 29px; height: 29px; flex: 0 0 29px; }
+  #vista-dashboard .dash-recent-movements .dh-col-medio:empty { display: none; }
+  #vista-dashboard .dash-recent-movements .dh-col-medio .btn-toggle-pago { min-height: 26px; }
+  #vista-dashboard .dash-ledger-toggle { min-height: 32px; }
+}
+
+#vista-tarjetas.ux-view { gap: 14px; }
+.app-header .tc-top-actions { display: none; }
+.main-wrapper:has(#vista-tarjetas.active) .tc-top-actions { display: flex; align-items: center; gap: 8px; }
+.main-wrapper:has(#vista-tarjetas.active) #topbar-btn-nuevo { display: none !important; }
+.app-header .tc-top-actions button { gap: 6px; white-space: nowrap; }
+@media (max-width: 767px) {
+  .app-header .tc-top-actions { gap: 4px; }
+  .app-header .tc-top-actions button { padding: 0; min-width: 40px; min-height: 40px; justify-content: center; }
+  .app-header .tc-top-actions button > span:last-child { display: none; }
+}
+#vista-tarjetas .tc-month-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  gap: 8px;
+  margin: 0;
+}
+#vista-tarjetas .chart-filter-status[data-active="false"] { display: none; }
+@media (min-width: 1201px) {
+  .main-wrapper:has(#vista-tarjetas.active) .app-header { column-gap: 12px; }
+  .main-wrapper:has(#vista-tarjetas.active) .app-header-left { flex: 0 0 auto; }
+  .main-wrapper:has(#vista-tarjetas.active) .app-header-center { justify-content: flex-start; }
+  .main-wrapper:has(#vista-tarjetas.active) #account-select-ui { display: none !important; }
+  #vista-tarjetas .finset-kpi-card { min-height: 114px; padding: 14px; }
+  #vista-tarjetas #tc-consumos-list:not([data-purchase-view="preview"]) { max-height: min(460px, 60vh) !important; }
+  #vista-tarjetas .finset-kpi-header { margin-bottom: 8px; }
+  #vista-tarjetas #tc-widget-moneyflow .tc-flow-canvas { height: 186px; }
+}
+.tc-card-strip-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 12px; }
+#tc-active-card-count { color: var(--primary); font-weight: 600; }
+.tc-card-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 10px; }
+.tc-strip-card {
+  display: grid; gap: 6px; min-width: 0; padding: 12px;
+  border: 1px solid var(--borde); border-radius: 13px;
+  text-align: left; background: var(--superficie); color: var(--texto);
+  cursor: pointer; overflow-wrap: anywhere;
+}
+.tc-strip-card[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: white; }
+.tc-strip-card:hover:not([aria-pressed=true]) { border-color: var(--primary); }
+.tc-strip-brand { display: flex; justify-content: space-between; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.tc-strip-brand i { flex: 0 0 8px; height: 8px; border-radius: 50%; background: #4338ca; }
+.tc-strip-card:nth-child(3n) i { background: #1d195d; }
+.tc-strip-card:nth-child(4n) i { background: #047857; }
+.tc-strip-name { font-size: 12px; }
+.tc-strip-mobile-name, .dash-filter-count.tc-mobile-filter-count { display: none; }
+.tc-strip-card strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+#vista-tarjetas #tc-scorecards-grid { margin: 0 !important; }
+#vista-tarjetas #tc-consumos-badge { color: var(--texto); border: 0; background: transparent; padding: 0; }
+#vista-tarjetas #tc-consumos-badge .dh-badge-dot { display: none; }
+#vista-tarjetas .tc-filter-controls .dh-search-box { flex: 1 1 140px; min-width: 0; border-radius: var(--r-full); }
+#vista-tarjetas #tc-consumos-search { width: 100% !important; }
+#vista-tarjetas #tc-purchase-filters, #vista-tarjetas .tc-show-purchases { border-radius: var(--r-full); }
+#vista-tarjetas .tc-show-purchases { width: 100%; margin-top: 8px; background: var(--fondo); }
+#vista-tarjetas #tc-consumos-list[data-purchase-view="preview"] {
+  overflow: visible !important;
+  scrollbar-gutter: auto;
+}
+#vista-tarjetas .tc-purchase-row.no-cat {
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  grid-template-areas: "main amount" !important;
+  padding: 9px 0; gap: 8px;
+  border: 0; border-bottom: 1px solid var(--borde); border-radius: 0;
+  background: transparent; transform: none; box-shadow: none;
+}
+#vista-tarjetas .tc-purchase-row:hover { background: var(--superficie-hover); }
+#vista-tarjetas .tc-purchase-row .dh-col-main { grid-area: main; min-width: 0; }
+#vista-tarjetas .tc-purchase-row .dh-col-amount { grid-area: amount; }
+#vista-tarjetas .tc-purchase-row .dh-item-icon { color: var(--rojo-text); background: color-mix(in srgb, var(--rojo-text) 8%, var(--superficie)); }
+#vista-tarjetas .finset-kpi-value { text-align: left; }
+#vista-tarjetas .tc-flow-navigation { display: flex; align-items: center; gap: 6px; }
+#vista-tarjetas .tc-flow-navigation button { min-width: 36px; padding: 0 8px; }
+.tc-flow-canvas { position: relative; width: 100%; height: 200px; margin: 4px 0; }
+#vista-tarjetas #tc-widget-moneyflow .finset-chart-summary { justify-content: flex-end; }
+#vista-tarjetas #tc-widget-moneyflow .finset-card-header { margin-bottom: 8px; }
+#modal-filtros-vista-tarjetas .tc-last-installment { margin-top: 6px; }
+#modal-filtros-vista-tarjetas .dash-filter-form > label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+
+[data-theme="dark"] .fluxo-brand-dark {
+  background: #f7f8fc;
+  border-radius: 8px;
+  padding: 4px 7px;
+}
+[data-theme="dark"] .sidebar-logo-collapsed.fluxo-brand-dark {
+  padding: 4px;
+}
+
+html:not([data-theme="dark"]) #app-sidebar .logo-dark,
+html[data-theme="dark"] #app-sidebar .logo-light {
+  display: none !important;
+}
+
+@media (min-width: 1101px) {
+  #app-sidebar:not(.collapsed) .sidebar-logo-collapsed,
+  #app-sidebar.collapsed .sidebar-logo-full {
+    display: none !important;
+  }
+}
+
+@media (min-width: 1201px) {
+  .app-header {
+    padding-inline: max(32px, calc((100% - var(--module-content-width)) / 2)) !important;
+  }
+  .app-header-left { flex: 0 0 auto; }
+  .app-header-center { justify-content: flex-start; }
+}
+#vista-tarjetas .ux-analytics-layout { margin-bottom: 0; }
+#vista-tarjetas .ux-auxiliary-panels { margin-bottom: 0 !important; }
+#vista-tarjetas .tc-card-strip-title { align-items: center; }
+.tc-card-strip-links { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+#vista-tarjetas #tc-view-billing { min-height: 34px; color: var(--primary); }
+@media (min-width: 1201px) {
+  #vista-tarjetas .ux-analytics-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
+}
+
+.fintech-legend-list.category-breakdown {
+  display: grid;
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
+  gap: 2px;
+  padding: 0;
+}
+.category-breakdown-strip {
+  display: flex;
+  height: 12px;
+  gap: 3px;
+  margin: 2px 0 10px;
+  overflow: hidden;
+  border-radius: var(--r-full);
+}
+.category-breakdown-strip > span { flex-basis: 0; min-width: 0; }
+.fintech-legend-list.category-breakdown .category-breakdown-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 5px 8px;
+  padding: 7px 6px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  letter-spacing: normal;
+}
+.fintech-legend-list.category-breakdown .category-breakdown-row:is(:hover, .chart-filter-selected) { background: var(--primary-tint); }
+.category-breakdown-label { display: flex; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.category-breakdown-label .fintech-legend-dot { align-self: center; width: 9px; height: 9px; }
+.category-breakdown-percent { color: var(--texto-2); white-space: nowrap; }
+.category-breakdown-amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.category-breakdown-track {
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--primary) 10%, var(--superficie));
+}
+.category-breakdown-track > span { display: block; height: 100%; border-radius: inherit; }
+.fintech-legend-list.category-breakdown:not([data-expanded="true"]) .category-breakdown-extra { display: none; }
+.category-breakdown-toggle { justify-self: stretch; min-height: 44px; margin-top: 6px; border-radius: var(--r-full); }
+.category-breakdown-empty { margin: 0; padding: 14px 0; color: var(--texto-2); font-size: 13px; text-align: center; }
+
+@media (max-width: 767px) {
+  .app-header #btn-header-gemini { display: none !important; }
+  #mobile-nav-fluxo-ai { color: var(--primary); }
+
+  #vista-dashboard .finset-dashboard { gap: 12px; }
+  #vista-dashboard .dash-first-use-guide:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 3px;
+    padding: 8px 10px;
+  }
+  #vista-dashboard .dash-guide-mark { width: 24px; height: 24px; }
+  #vista-dashboard #dash-guide-close { display: none; }
+  #vista-dashboard .dash-first-use-guide p { font-size: 11px; line-height: 1.4; }
+  #vista-dashboard #dash-guide-ok { grid-column: 2; grid-row: 1 / span 2; min-height: 44px; }
+  #vista-dashboard :is(#dash-kpi-card-ingresos, #dash-kpi-card-gastos) { min-height: 0; padding: 10px; }
+
+  #vista-tarjetas .tc-card-strip {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    padding: 3px 3px 5px;
+  }
+  #vista-tarjetas .tc-strip-card {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    max-width: 100%;
+    min-height: 44px;
+    border-radius: var(--r-full);
+    padding: 6px 12px;
+  }
+  #vista-tarjetas .tc-strip-card > :not(.tc-strip-mobile-name) { display: none; }
+  #vista-tarjetas .tc-strip-mobile-name { display: block; font-size: 12px; font-weight: 650; }
+  #vista-tarjetas .tc-card-strip-title > span { display: none; }
+  #vista-tarjetas .tc-card-strip-links { width: 100%; justify-content: space-between; }
+  #vista-tarjetas #tc-view-billing { min-height: 40px; }
+  #vista-tarjetas #tc-scorecards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #vista-tarjetas :is(#tc-card-kpi-ars, #tc-card-kpi-usd) .finset-kpi-title {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  #vista-tarjetas #tc-card-kpi-tope { grid-column: 1 / -1; }
+  #vista-tarjetas #tc-card-kpi-tope.tc-optional-goal { min-height: 0; padding: 4px 10px; border-color: var(--borde); }
+  #vista-tarjetas #tc-card-kpi-tope.tc-optional-goal .finset-kpi-header { margin: 0; }
+  #vista-tarjetas .tc-header-actions { width: auto; margin: 0 0 0 auto !important; }
+  #vista-tarjetas #tc-widget-consumos .dh-drilldown-left { min-width: 0 !important; }
+
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-dialog { width: 100% !important; }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-content { border-inline: 0; }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-header {
+    gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+  }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-header .modal-x {
+    order: -1;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+  }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-title { font-size: 15px; }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-body { overscroll-behavior: contain; }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-footer {
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+  :is(#modal-filtros-vista-dashboard, #modal-filtros-vista-tarjetas) .modal-confirm { min-height: 48px; }
+  .dash-filter-reset, .dash-filter-form .dash-filter-choice { min-height: 44px; }
+  .dash-filter-form .dash-filter-choice { font-size: 13px; }
+  .dash-filter-views .dash-filter-choice { min-height: 54px; }
+  #modal-filtros-vista-tarjetas .tc-last-installment { border: 1px solid var(--borde); background: var(--fondo); }
+  #modal-filtros-vista-tarjetas .tc-last-installment:has(input:checked) {
+    border-color: var(--primary);
+    background: var(--primary-tint);
+  }
+  .dash-filter-count.tc-mobile-filter-count:not([hidden]) { display: inline-grid; }
+}
+
+@media (min-width: 360px) and (max-width: 767px) {
+  .app-header #tc-btn-nuevo-inline { padding-inline: 9px; }
+  .app-header #tc-btn-nuevo-inline > span:last-child { display: inline; }
 }

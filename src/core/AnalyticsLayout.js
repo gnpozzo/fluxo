@@ -25,18 +25,36 @@ export function mountAnalyticsLayout(root, moduleId) {
   chartsParent.before(layout);
   main.classList.add('ux-operations-card'); list.classList.add('ux-operations-scroll');
   list.tabIndex = 0; list.setAttribute('role', 'region'); list.setAttribute('aria-label', 'Listado de operaciones');
-  layout.append(main, aside); aside.append(categories, evolution);
+  layout.append(main, aside);
+  aside.append(categories);
+  if (moduleId === 'tarjetas') auxiliary.after(evolution);
+  else aside.append(evolution);
   chartsParent.remove();
   auxiliary.classList.add('ux-auxiliary-panels');
   if (!auxiliary.children.length) auxiliary.remove();
 
+  if (moduleId === 'tarjetas') {
+    const phone = window.matchMedia('(max-width: 767px)');
+    const placeFlow = () => {
+      const next = phone.matches ? layout : auxiliary.nextElementSibling;
+      if (next !== evolution && evolution.nextElementSibling !== next) root.insertBefore(evolution, next);
+    };
+    const observer = new ResizeObserver(placeFlow);
+    observer.observe(root);
+    observers.set(root, observer);
+    placeFlow();
+    return;
+  }
+
+  const desktop = window.matchMedia('(min-width: 1201px)');
+  const heightReference = moduleId === 'dashboard' ? categories : aside;
   const syncHeight = () => {
     // Natural page flow on narrow screens; one bounded scroll area on desktop.
-    const height = aside.getBoundingClientRect().height;
-    const value = window.matchMedia('(min-width: 1201px)').matches && height > 0 ? `${Math.ceil(height)}px` : '';
+    const height = heightReference.getBoundingClientRect().height;
+    const value = desktop.matches && height > 0 ? `${Math.ceil(height)}px` : '';
     if (main.style.height !== value) main.style.height = value;
   };
   const observer = new ResizeObserver(syncHeight);
-  observer.observe(aside); observer.observe(root);
+  observer.observe(heightReference); observer.observe(root);
   observers.set(root, observer); syncHeight();
 }

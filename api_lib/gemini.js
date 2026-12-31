@@ -3,91 +3,75 @@ let cachedModels = null;
 let cacheExpiry = 0;
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hora de caché
 
-// Modelos de respaldo en caso de fallo de red en /models
-export const DEFAULT_FLASH_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.0-flash',
-  'gemini-1.5-flash',
-  'gemini-3.6-flash',
-  'gemini-3.8-flash'
-];
-
-/**
- * Extrae la versión numérica de un modelo (ej. "gemini-3.6-flash" -> 3.6, "gemini-2.5-flash" -> 2.5)
- */
-export function parseModelVersion(modelName) {
-  if (!modelName) return 0;
-  const match = modelName.match(/gemini-(\d+(?:\.\d+)?)-flash/i);
-  return match ? parseFloat(match[1]) : 0;
+// The catalog describes capabilities but does not expose a release date or a price.
+function generation(name, model) {
+  return name.match(/^gemini-(\d+(?:\.\d+)*)(?:-|$)/i)?.[1]
+    || model.displayName?.match(/^gemini\s+(\d+(?:\.\d+)*)(?:\s|$)/i)?.[1]
+    || (/^[1-9]\d*\.\d+(?:\.\d+)*$/.test(model.version) ? model.version : '0');
 }
 
-/**
- * Consulta dinámicamente la API de Google Gemini para obtener todos los modelos Flash
- * soportados por la API Key, ordenándolos descendentemente por versión.
- * De esta forma, la app siempre utiliza automáticamente la versión más reciente sin
- * requerir cambios manuales de código cuando Google actualice sus modelos.
- */
-export async function getDynamicGeminiFlashModels(key) {
+function orderGeminiModels(models) {
+  const candidates = models.flatMap(model => {
+    const name = (model.name || '').replace(/^models\//, '');
+    if (!/^gemini-[a-z0-9.-]+$/i.test(name) || !model.supportedGenerationMethods?.includes('generateContent')) return [];
+    if (/(?:^|-)(?:audio|tts|image|imagen|video|veo|omni|nano|live|realtime|embedding|transcribe|translate|robotics|decision|safety)(?:-|$)/i.test(name)) return [];
+    if (/\b(?:shut down|deprecated|decommissioned)\b/i.test(model.description || '')) return [];
+
+    const stable = !/(?:^|-)(?:preview|experimental|exp|latest)(?:-|$)/i.test(name);
+    const description = model.description || '';
+    const responsive = /high[- ]volume|low[- ]latency|everyday tasks/i.test(description) ? 2 :
+      /\b(?:fast|speed|efficiency|general.purpose)\b/i.test(description) ? 1 : 0;
+    return [{ name, stable, responsive, generation: generation(name, model) }];
+  });
+  candidates.sort((a, b) => Number(b.stable) - Number(a.stable)
+    || b.responsive - a.responsive
+    || b.generation.localeCompare(a.generation, 'en', { numeric: true })
+    || a.name.localeCompare(b.name, 'en', { numeric: true }));
+  return [...new Set(candidates.map(candidate => candidate.name))];
+}
+
+async function getDynamicGeminiModels(key, signal) {
   const now = Date.now();
-  if (cachedModels && cachedModels.length > 0 && now < cacheExpiry) {
-    return cachedModels;
-  }
+  if (cachedModels?.length && now < cacheExpiry) return cachedModels;
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2500); // 2.5s timeout
-
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${key}`, {
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
-
-    if (res.ok) {
-      const data = await res.json();
-      const flashModels = (data.models || [])
-        .filter(m => {
-          const name = (m.name || '').replace('models/', '').toLowerCase();
-          const supportsGenerate = (m.supportedGenerationMethods || []).includes('generateContent');
-          return supportsGenerate &&
-                 name.includes('flash') &&
-                 !name.includes('tts') &&
-                 !name.includes('audio') &&
-                 !name.includes('imagen') &&
-                 !name.includes('embedding') &&
-                 !name.includes('bison') &&
-                 !name.includes('realtime');
-        })
-        .map(m => m.name.replace('models/', ''));
-
-      // Ordenar descendentemente por versión (ej. 4.0 > 3.8 > 3.6 ...)
-      flashModels.sort((a, b) => {
-        const vA = parseModelVersion(a);
-        const vB = parseModelVersion(b);
-        if (vA !== vB) return vB - vA;
-        return a.localeCompare(b);
+    const timeout = AbortSignal.timeout(2500);
+    const catalogSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
+    const models = [];
+    let pageToken;
+    do {
+      const url = new URL('https://generativelanguage.googleapis.com/v1beta/models');
+      url.searchParams.set('pageSize', '1000');
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+      const response = await fetch(url, {
+        headers: { 'x-goog-api-key': key },
+        signal: catalogSignal
       });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      models.push(...(data.models || []));
+      pageToken = data.nextPageToken;
+    } while (pageToken);
 
-      if (flashModels.length > 0) {
-        cachedModels = flashModels;
-        cacheExpiry = now + CACHE_TTL_MS;
-        console.log('[Gemini Discovery] Modelos Flash activos descubiertos dinámicamente:', flashModels);
-        return flashModels;
-      }
-    } else {
-      console.warn('[Gemini Discovery] /models respondió HTTP', res.status);
-    }
-  } catch (err) {
-    console.warn('[Gemini Discovery] Error al consultar /models:', err.message);
+    cachedModels = orderGeminiModels(models);
+    cacheExpiry = now + CACHE_TTL_MS;
+  } catch (error) {
+    console.warn('[Gemini Discovery] Error al consultar el catálogo:', error.message);
   }
 
-  return cachedModels || DEFAULT_FLASH_MODELS;
+  return cachedModels || [];
+}
+
+export async function* geminiModels(key, signal) {
+  const models = await getDynamicGeminiModels(key, signal);
+  if (signal?.aborted) return;
+  yield* models.slice(0, 3);
 }
 
 /**
- * Ejecuta la llamada a Gemini utilizando automáticamente el modelo Flash más reciente
- * disponible de forma dinámica, con reintentos y fallback seguro.
+ * Genera una respuesta con los modelos de uso general elegidos desde el catálogo.
  */
-export async function callGemini(key, userModelOverride, systemInstruction, history, responseMimeType = null, timeoutMs = 9000) {
+export async function callGemini(key, systemInstruction, history, responseMimeType = null, timeoutMs = 9000) {
   const cleanHistory = (history || []).filter(h => h.role === 'user' || h.role === 'model');
   const payload = {
     contents: cleanHistory
@@ -101,36 +85,23 @@ export async function callGemini(key, userModelOverride, systemInstruction, hist
     payload.generationConfig = { responseMimeType };
   }
 
-  // Descubrir modelos disponibles dinámicamente en tiempo real
-  const dynamicModels = await getDynamicGeminiFlashModels(key);
-
-  const preferredModel = process.env.GEMINI_MODEL || userModelOverride;
-
-  const modelsToTry = [
-    preferredModel,
-    ...dynamicModels,
-    ...DEFAULT_FLASH_MODELS
-  ].filter((v, i, a) => v && a.indexOf(v) === i);
-
   let lastError = null;
   let isOverloadError = false;
 
-  for (const model of modelsToTry) {
+  for await (const model of geminiModels(key)) {
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify(payload),
-        signal: controller.signal
+        signal: AbortSignal.timeout(timeoutMs)
       });
-      clearTimeout(timeoutId);
 
       if (response.ok) {
         const result = await response.json();
-        let text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+        let text = result.candidates?.[0]?.content?.parts
+          ?.filter(part => !part.thought && typeof part.text === 'string')
+          .map(part => part.text).join('');
         if (text) {
           text = text.trim();
           if (text.startsWith('```json')) {

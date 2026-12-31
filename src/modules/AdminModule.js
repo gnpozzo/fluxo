@@ -1,3 +1,4 @@
+import { categoryIcon } from '../core/CategoryIcons.js';
 'use strict';
 /* ============================================================
    module-admin.html — v5.1.0
@@ -54,7 +55,6 @@ export class AdminModule extends BaseModule {
       const allowed=['_setDefaultCuenta','_editCuenta','_deleteCuenta','_setDefaultTarjeta','_editTarjeta','_deleteTarjeta','_editCategoria','_deleteCategoria','_setDefaultSubcuenta','_editSubcuenta','_deleteSubcuenta','_editUsuarioCC','_deleteUsuarioCC'];
       if(button && allowed.includes(button.dataset.adminAction)) this[button.dataset.adminAction](button.dataset.adminId);
     });
-    this._bindListeners();
     App.log('AdminModule', 'init', 'Módulo admin iniciado');
   }
 
@@ -291,7 +291,7 @@ export class AdminModule extends BaseModule {
         tbody.innerHTML = items.map(c => `
           <tr>
             <td><span class="badge badge-neutro" style="font-size:0.75rem;">${App.Utils.escapeHtml(c.jerarquia || '—')}</span></td>
-            <td><strong>${App.Utils.escapeHtml(c.nombre)}</strong></td>
+            <td><span class="admin-category-name">${categoryIcon(c.nombre)}<strong>${App.Utils.escapeHtml(c.nombre)}</strong></span></td>
             <td><span class="tipo-mov tipo-${c.tipo_mov?.toLowerCase()}">${App.Utils.escapeHtml(c.tipo_mov)}</span></td>
             <td>${c.activa ? '✓' : '—'}</td>
             <td class="text-right">
@@ -748,7 +748,10 @@ export class AdminModule extends BaseModule {
           <input type="hidden" name="id_categoria" value="${data?.id_categoria || ''}">
           <div class="form-group full-width">
             <label>Nombre <span class="required-mark">*</span></label>
-            <input class="input" name="nombre" value="${App.Utils.escapeHtml(data?.nombre || '')}" required>
+            <div class="admin-category-field">
+              <span class="admin-category-icon" aria-hidden="true">${categoryIcon(data?.nombre)}</span>
+              <input class="input" name="nombre" value="${App.Utils.escapeHtml(data?.nombre || '')}" required>
+            </div>
           </div>
           <div class="form-group full-width">
             <label>Jerarquía / Grupo (Opcional)</label>
@@ -791,6 +794,10 @@ export class AdminModule extends BaseModule {
           this.#renderCategorias();
         } catch (err) { modal.setLoading(false); App.Toast.error(err.message); }
       }
+    });
+    const form = m.getForm();
+    form.elements.nombre.addEventListener('input', event => {
+      form.querySelector('.admin-category-icon').innerHTML = categoryIcon(event.target.value);
     });
   }
 
@@ -1001,15 +1008,6 @@ export class AdminModule extends BaseModule {
       App.Toast.success('Usuario eliminado.');
       this.#renderUsuariosCC();
     } catch (e) { App.Toast.error(e.message); }
-  }
-
-  // --- SECCIÓN 5: LISTENERS ---
-
-  _bindListeners() {
-    document.getElementById('btn-admin')
-      ?.addEventListener('click', () => this.#abrirPanel());
-    document.getElementById('btn-admin-header')
-      ?.addEventListener('click', () => this.#abrirPanel());
   }
 }
 

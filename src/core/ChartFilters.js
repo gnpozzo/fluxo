@@ -42,11 +42,13 @@ export class ChartFilters {
   }
   status(root) {
     if (!root) return;
-    let panel = root.querySelector(':scope > .chart-filter-status');
-    if (!panel) { panel = document.createElement('div'); panel.className = 'chart-filter-status'; root.prepend(panel); }
+    const host=root.id==='vista-dashboard'?(root.querySelector('#dash-widget-movimientos')||root):root;
+    let panel = host.querySelector(':scope > .chart-filter-status');
+    if (!panel) { panel = document.createElement('div'); panel.className = 'chart-filter-status'; const list=host.querySelector(':scope > #dash-mov-list');if(list)host.insertBefore(panel,list);else host.prepend(panel); }
+    panel.dataset.active=String(this.active);
     panel.replaceChildren();
     const hint = document.createElement('span');
-    hint.textContent = 'Filtrá desde los gráficos o sus etiquetas · Ctrl + clic para sumar'; panel.append(hint);
+    hint.textContent = 'Filtrá desde los gráficos o sus etiquetas'; const modifier = document.createElement('span'); modifier.className='chart-filter-keyboard-hint'; modifier.textContent = ' · Ctrl + clic para sumar'; hint.append(modifier); panel.append(hint);
     for (const [dimension, values] of this.selections) {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'chart-filter-chip';
       button.textContent = [...values].join(', ') + ' ×'; button.title = 'Quitar filtro: ' + dimension;

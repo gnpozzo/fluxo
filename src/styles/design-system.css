@@ -157,3 +157,8 @@ button, input, select, textarea { font-family: var(--font-ui); font-size: var(--
 .salary-vacation { padding-top:12px; margin-top:16px; border-top:1px solid var(--borde); min-width:0; }
 .salary-vacation h3 { font-size:var(--text-title); margin:0; }
 .salary-vacation-result { margin-top:12px; }
+.account-transfer-form{display:grid;gap:12px}
+.account-transfer-form label{display:flex;flex-direction:column;gap:5px;font-size:.82rem;font-weight:600;min-width:0}
+.account-transfer-form .input{width:100%;min-width:0}
+.account-transfer-amount{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:10px}
+.account-transfer-test{margin:0;padding:8px 10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--borde);font-size:.78rem}

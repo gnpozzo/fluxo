@@ -46,8 +46,16 @@ function database() {
 }
 const run=async(handler,body,db=database())=>{const res={code:200,status(n){this.code=n;return this;},json(body){this.body=body;return this;}};await handler({method:'POST',db,user:{id:'user'},body},res);return res;};
 test('projection endpoint scopes ownership and returns currency-separated filterable detail',async()=>{
-  const result=await run(projection,{args:['mine','2026-12']});assert.equal(result.code,200);
-  assert.equal(result.body.consumos.length,2);assert.equal(result.body.porMoneda.ARS[0].total,100);assert.equal(result.body.porMoneda.USD[0].total,20);
+  const db = database();
+  const earlier = { id_tarjeta: 'card', user_id: 'user', fecha: '2026-10-05' };
+  db.tables.consumos_tc.push(expense(70, earlier), expense(999, { ...earlier, fecha: '2025-12-31' }));
+  const result = await run(projection, {args:['mine','2026-12']}, db);
+  assert.equal(result.code, 200);
+  assert.deepEqual(result.body.rango, { desde: '2026-01', hasta: '2027-11' });
+  assert.equal(result.body.consumos.length, 3);
+  assert.equal(result.body.consumos.find(row => row.fecha === earlier.fecha).importe, 70);
+  assert.equal(result.body.porMoneda.ARS[0].total, 100);
+  assert.equal(result.body.porMoneda.USD[0].total, 20);
 });
 test('planner excludes foreign accounts even in consolidated mode and preserves unrelated preferences',async()=>{
   const db=database();

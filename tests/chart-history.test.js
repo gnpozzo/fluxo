@@ -23,6 +23,7 @@ function database(hold = false) {
     return {data:[{id_usuario:'contact',nombre:'Contacto QA'}]};
    }
    if(table==='cuentas_principales')return {data:[{id_cuenta_principal:'account',nombre:'QA'}]};
+   if(table==='account_transfers')return {data:[]};
    if(table==='logs')return {data:[]};
    assert.equal(filters.id_cuenta_principal,'account');
    return {data:rows.filter(row=>row.fecha>=from&&row.fecha<=to).map(row=>({...row}))};

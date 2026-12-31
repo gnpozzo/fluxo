@@ -22,6 +22,6 @@ export function isCardPurchase(row = {}) {
 }
 
 export function canTogglePayment(row = {}) {
-  return row.tipo_mov === 'EGRESO' && !isCardPurchase(row) && !row.is_pago_tc && row.id_categoria !== 'CAT_PAGO_TC'
+  return !row.account_transfer_id && row.tipo_mov === 'EGRESO' && !isCardPurchase(row) && !row.is_pago_tc && row.id_categoria !== 'CAT_PAGO_TC'
     && !row.descripcion?.toLowerCase().startsWith('pago resumen:');
 }

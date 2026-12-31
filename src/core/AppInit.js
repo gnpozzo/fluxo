@@ -1,3 +1,4 @@
+import { resumeSettingsAfterRefresh } from './LazyModule.js';
 'use strict';
 /* ============================================================
    app-init.html — v6.0.0
@@ -183,7 +184,13 @@ class AppInit {
           App.warn('AppInit', 'getDolarCotizaciones notice:', err.message);
         });
 
-      const initialData = await initialDataPromise;
+      let initialData = await initialDataPromise;
+      if (!initialData?.cuentas?.some(c => c?.id_cuenta_principal && c.id_cuenta_principal !== 'Principal')) {
+        // An interrupted bootstrap can fall back to the legacy alias even for a
+        // multi-account user. Revalidate before displaying the account selector.
+        const retry = await App.API.call('api_getInitialData').catch(() => null);
+        if (retry?.cuentas?.length) initialData = retry;
+      }
 
       let cachedCuentas = null;
       let cachedMeses = null;
@@ -194,7 +201,8 @@ class AppInit {
         if (storedM) cachedMeses = JSON.parse(storedM);
       } catch (_) {}
 
-      if (initialData?.cuentas?.length) {
+      const verifiedAccounts = initialData?.cuentas?.some(c => c?.id_cuenta_principal && c.id_cuenta_principal !== 'Principal');
+      if (verifiedAccounts) {
         try { localStorage.setItem('fluxo_cached_cuentas:' + (App.Auth?.user?.id || 'anonymous'), JSON.stringify(initialData.cuentas)); } catch (_) {}
       }
       if (initialData?.meses?.length) {
@@ -207,7 +215,11 @@ class AppInit {
             { id_cuenta_principal: 'Principal', nombre: 'Principal', es_predeterminada: true, activa: true, modulo_tarjetas_activo: true, modulo_cc_activo: true, modulo_ahorro_activo: true, modulo_inversiones_activo: true }
           ];
 
-      const cuentas = initialData?.cuentas?.length ? initialData.cuentas : defaultCuentas;
+      const hasCachedAccounts = cachedCuentas?.some(c => c?.id_cuenta_principal && c.id_cuenta_principal !== 'Principal');
+      const cuentas = verifiedAccounts ? initialData.cuentas : hasCachedAccounts ? cachedCuentas : defaultCuentas;
+      if (!verifiedAccounts && !hasCachedAccounts) {
+        App.Toast.warning?.('No se pudo verificar la lista de cuentas. Recargá Fluxo para volver a intentar.');
+      }
       const meses = initialData?.meses?.length ? initialData.meses : (cachedMeses?.length ? cachedMeses : []);
 
       // Llenar Store con datos maestros
@@ -228,7 +240,7 @@ class AppInit {
       }
 
       // Configurar selectores del DOM
-      this.#syncSelectorDom(cuentas);
+      this.#syncSelectorDom(cuentas, cuentaPred?.id_cuenta_principal);
       if (meses.length) this.#syncMesDom(meses);
 
       // Configurar Account Selector
@@ -263,6 +275,8 @@ class AppInit {
       // Navegar al tab inicial (Dashboard unificado)
       this.#navegarTab('vista-dashboard');
 
+      resumeSettingsAfterRefresh();
+
       // Prefetch paralelo en background (sin bloquear UI)
       if (App.Prefetch) {
          App.Prefetch.run({ silent: true }).catch(() => {});
@@ -290,7 +304,9 @@ class AppInit {
       const btnSidebarToggle = document.getElementById('sidebar-toggle');
       const sidebarEl = document.getElementById('app-sidebar');
       const backdropEl = document.getElementById('sidebar-backdrop');
-      const mobileDrawer=window.matchMedia('(max-width: 900px)');
+      const mobileDrawer=window.matchMedia('(max-width: 767px)');
+      const mobileModules=document.getElementById('mobile-modules');
+      let drawerTrigger=mobileModules;
       const mainWrapper=document.querySelector('.main-wrapper');
       let drawerWasOpen=false;
       const setDrawer=open=>{
@@ -300,17 +316,18 @@ class AppInit {
       const syncDrawer=()=>{
         const mobile=mobileDrawer.matches,open=mobile && sidebarEl?.classList.contains('sidebar-open');
         btnSidebarToggle?.setAttribute('aria-expanded',String(!!open));
+        mobileModules?.setAttribute('aria-expanded',String(!!open));
         if(sidebarEl) {
           sidebarEl.inert=mobile && !open;
-          if(open){sidebarEl.setAttribute('role','dialog');sidebarEl.setAttribute('aria-modal','true');sidebarEl.setAttribute('aria-label','Menú principal');}
+          if(open){sidebarEl.setAttribute('role','dialog');sidebarEl.setAttribute('aria-modal','true');sidebarEl.setAttribute('aria-label','Módulos disponibles');}
           else {sidebarEl.removeAttribute('role');sidebarEl.removeAttribute('aria-modal');sidebarEl.removeAttribute('aria-label');}
         }
         if(mainWrapper) mainWrapper.inert=!!open;
         if(open && !drawerWasOpen) document.getElementById('sidebar-close')?.focus();
-        if(!open && drawerWasOpen && mobile) btnSidebarToggle?.focus();
+        if(!open && drawerWasOpen && mobile) drawerTrigger?.focus();
         drawerWasOpen=!!open;
       };
-      btnSidebarToggle?.addEventListener('click',()=>setDrawer(!sidebarEl?.classList.contains('sidebar-open')));
+      mobileModules?.addEventListener('click',()=>{drawerTrigger=mobileModules;setDrawer(!sidebarEl?.classList.contains('sidebar-open'));});
       backdropEl?.addEventListener('click',()=>setDrawer(false));
       document.getElementById('sidebar-close')?.addEventListener('click',event=>{event.stopPropagation();setDrawer(false);});
       sidebarEl?.addEventListener('keydown',event=>{
@@ -385,7 +402,18 @@ class AppInit {
       navBtn.setAttribute('aria-selected', 'true');
     }
 
+    document.querySelectorAll('.mobile-nav-button[data-vista]').forEach(b => {
+      const selected=b.dataset.vista===vistaId;
+      b.classList.toggle('active',selected);
+      if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+    });
+    const more=document.getElementById('mobile-modules');
+    const secondary=!document.querySelector('.mobile-nav-button[data-vista="'+vistaId+'"]');
+    more?.classList.toggle('active',secondary);
+    if(secondary)more?.setAttribute('aria-current','page');else more?.removeAttribute('aria-current');
+    const changed=this.#tabActivo!==vistaId;
     this.#tabActivo = vistaId;
+    if(changed){App.Toast?.dismissSuccess?.();const content=document.querySelector('.main-content');if(content)content.scrollTop=0;}
     const titles={'vista-planificacion':'Simulador','vista-dashboard':'Resumen','vista-movimientos':'Movimientos','vista-tarjetas':'Tarjetas','vista-cc':'Gastos compartidos','vista-ahorro':'Ahorro','vista-inversiones':'Inversiones'};
     const title=document.getElementById('page-title');
     if(title) title.textContent=titles[vistaId] || 'Configuración';
@@ -643,7 +671,7 @@ class AppInit {
   }
 
   #actualizarVisibilidadTabs() {
-    document.querySelectorAll('.nav-item[data-vista]').forEach(button => {
+    document.querySelectorAll('.nav-item[data-vista], .mobile-nav-button[data-vista]').forEach(button => {
       button.hidden = !this.#moduloDisponible(button.dataset.vista);
     });
     const actions = { tarjeta: 'vista-tarjetas', cc: 'vista-cc', ahorro: 'vista-ahorro', inversion: 'vista-inversiones' };
@@ -1597,8 +1625,8 @@ class AppInit {
             titulo: 'Acerca de Fluxo',
             body: `
               <div style="text-align:center;padding:20px 10px;">
-                <img src="/Fluxo-logo-azul.png" alt="Fluxo Logo" style="width:170px;margin:0 auto 16px;object-fit:contain;" class="modal-logo logo-light">
-                <img src="/Fluxo-logo-blanco.png" alt="Fluxo Logo" style="width:170px;margin:0 auto 16px;object-fit:contain;" class="modal-logo logo-dark">
+                <img src="/fluxo-logotipo.png" alt="Fluxo Logo" style="width:170px;margin:0 auto 16px;object-fit:contain;" class="modal-logo logo-light">
+                <img src="/fluxo-logotipo.png" alt="Fluxo Logo" style="width:170px;margin:0 auto 16px;object-fit:contain;" class="modal-logo logo-dark fluxo-brand-dark">
                 <p style="font-weight:600;margin-bottom:8px;">Fluxo — Gestión Inteligente de Finanzas</p>
                 <p style="font-size:0.85rem;color:var(--texto-2);margin-bottom:20px;">Versión ${App.VERSION}</p>
                 <div style="border-top:1px solid var(--borde);padding-top:16px;font-size:0.82rem;color:var(--texto-2);">

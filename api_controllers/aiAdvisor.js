@@ -1,13 +1,20 @@
+import { readAccountTransferRows } from '../api_lib/account-transfers.js';
 import { normalizeFinancialAmounts } from '../api_lib/financial-read.js';
 import { summarize, savingAvailability, financialKind } from '../shared/financial-model.js';
 import { readAll } from '../api_lib/read-all.js';
 import { monthBounds } from '../shared/finance.js';
 import { getSupabaseClient } from '../api_lib/supabase.js';
-import { getDynamicGeminiFlashModels, DEFAULT_FLASH_MODELS } from '../api_lib/gemini.js';
+import { geminiModels } from '../api_lib/gemini.js';
 import XLSX from 'xlsx';
+
+const TIMEOUT_MESSAGE = 'La respuesta tardó demasiado. Volvé a intentar con el mismo mensaje.';
+const UNAVAILABLE_MESSAGE = 'FluxoAI no pudo generar una respuesta en este momento. Volvé a intentar en unos instantes.';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
+
+  // Leave time for authentication and the JSON response within the 60-second function limit.
+  const deadline = AbortSignal.timeout(45_000);
 
   try {
     const { 
@@ -58,7 +65,7 @@ export default async function handler(req, res) {
     };
 
     try {
-      const supabase = getSupabaseClient(req);
+      const supabase = getSupabaseClient(req, { signal: deadline });
       const userId = req.user?.id;
 
       if (userId) {
@@ -116,6 +123,7 @@ export default async function handler(req, res) {
             .lte('fecha', end).order('fecha').order('id_movimiento'));
 
           await normalizeFinancialAmounts(supabase,movs,userId);
+          movs.push(...await readAccountTransferRows(supabase,userId,start,end,[financialContext.cuentaId]));
           movs=movs.filter(m=>(m.moneda || 'ARS')===financialContext.monedaDeCalculo);
           if (movs) {
             movs.filter(mov => ['INCOME', 'EXPENSE'].includes(financialKind(mov))).forEach(mov => {
@@ -175,7 +183,7 @@ export default async function handler(req, res) {
           const pagosMap = logRows?.[0]?.contexto || {};
           const metrics = summarize((movs || []).map(m => ({ ...m, pagado: !!pagosMap[m.id_movimiento]?.pagado })), financialContext.monedaDeCalculo);
           const availability=savingAvailability(metrics,perfil?.preferencias?.financial_plans?.[`${financialContext.cuentaId}:${financialContext.monedaDeCalculo}:${mes}`]?.reserve);
-          Object.assign(financialContext, availability, { ingresosMes: metrics.ingresos, egresosMes: metrics.egresos, egresosSaldados: metrics.egresosSaldados, egresosPendientes: metrics.egresosPendientes, margenAhorroReal: availability.disponible, reservasMes: metrics.reservas, retirosMes: metrics.retiros });
+          Object.assign(financialContext, availability, { ingresosMes: metrics.ingresos, egresosMes: metrics.egresos, egresosSaldados: metrics.egresosSaldados, egresosPendientes: metrics.egresosPendientes, margenAhorroReal: availability.disponible, reservasMes: metrics.reservas, retirosMes: metrics.retiros, transferenciasRecibidas:metrics.transferenciasEntrantes, transferenciasEnviadas:metrics.transferenciasSalientes });
           // Deuda de tarjetas
           const { data: tcConsumos } = await supabase
             .from('consumos_tc')
@@ -220,6 +228,7 @@ export default async function handler(req, res) {
         }
       }
     } catch (dbErr) {
+      if (deadline.aborted) return res.status(504).json({ success: false, error: TIMEOUT_MESSAGE });
       console.warn('[FluxoAI -> Context gathering notice]:', dbErr.message);
       return res.status(503).json({success:false,error:'No se pudo consultar tu información financiera.'});
     }
@@ -228,7 +237,7 @@ export default async function handler(req, res) {
     let marketContext = {dolarMEP:null,dolarCCL:null,dolarBlue:null,dolarOficial:null,riesgoPais:null,datosNoDisponibles:'No inferir tasas, inflación ni rendimientos sin una fuente fechada.'};
 
     try {
-      const respDolar = await fetch('https://dolarapi.com/v1/dolares', { signal: AbortSignal.timeout(3000) }).then(r => r.json()).catch(() => null);
+      const respDolar = await fetch('https://dolarapi.com/v1/dolares', { signal: AbortSignal.any([deadline, AbortSignal.timeout(3000)]) }).then(r => r.json()).catch(() => null);
       if (Array.isArray(respDolar)) {
         respDolar.forEach(d => {
           const k = d.casa?.toLowerCase();
@@ -332,7 +341,7 @@ TUS PRINCIPIOS Y PERSONALIDAD:
 7. CONTROL DE SALUD FINANCIERA Y TOPE DE TARJETA DE CRÉDITO:
    - Monitorea constantemente los consumos en tarjetas de crédito respecto a los ingresos o sueldo.
    - Discrimina si el usuario desea medir el total del resumen de la tarjeta o solo sus consumos personales (excluyendo lo imputado a Hogar u otras cuentas).
-   - Si el consumo en tarjeta supera o se aproxima al tope (por defecto 25% de ingresos), advierte proactivamente al usuario sobre el riesgo de liquidez y el alto costo de financiamiento.
+   - El objetivo de tarjetas es opcional. Solo si hay un objetivo habilitado, compará el consumo con el objetivo; si no, no supongas 25% ni otro valor como meta del usuario.
    - Si el usuario acuerda o te pide fijar o modificar su tope de tarjeta (ej. "fijar un tope del 25% para consumos personales"), DEBES EMITIR AL FINAL DE TU RESPUESTA la siguiente acción técnica:
      [ACCION_DEFINIR_TOPE_TC: {"topePorcentaje": 25, "modo": "TOTAL" | "PERSONAL", "baseIngreso": "TOTAL" | "SUELDO"}]
 
@@ -360,8 +369,8 @@ DATOS DEL USUARIO Y CONTEXTO PATRIMONIAL ACTUAL:
   * Margen después del ahorro previsto y registrado: $${financialContext.margenAhorroReal.toLocaleString('es-AR')}
 - Tarjetas de Crédito y Salud Financiera:
   * Consumo TC este mes: $${financialContext.deudaTarjetasTotal.toLocaleString('es-AR')} (${financialContext.consumoTCPctSobreIngresos}% de ingresos)
-  * Tope TC actual configurado: ${financialContext.topeTCActual?.topePorcentaje || 25}%
-- Meta de Ahorro Activa en Dashboard: ${financialContext.metaAhorroActual ? `${financialContext.metaAhorroActual.titulo} (Meta: $${Number(financialContext.metaAhorroActual.montoObjetivo || 3000000).toLocaleString('es-AR')}${financialContext.metaAhorroActual.fechaLimite ? `, Vence: ${financialContext.metaAhorroActual.fechaLimite}` : ', Sin vencimiento'})` : 'Meta: $ 3.000.000'}
+  * Objetivo TC: ${financialContext.topeTCActual?.enabled !== false && Number(financialContext.topeTCActual?.topePorcentaje)>0 ? financialContext.topeTCActual.topePorcentaje + "%" : "Sin objetivo definido"}
+- Objetivo de ahorro acumulado: ${financialContext.metaAhorroActual ? `${financialContext.metaAhorroActual.titulo} (Meta: $${Number(financialContext.metaAhorroActual.montoObjetivo || 3000000).toLocaleString('es-AR')}${financialContext.metaAhorroActual.fechaLimite ? `, Vence: ${financialContext.metaAhorroActual.fechaLimite}` : ', Sin vencimiento'})` : 'Sin objetivo definido'}
 - Estado de Pagos del Mes: Ya Saldados/Abonados: $${(financialContext.egresosSaldados || 0).toLocaleString('es-AR')} | Pendientes de Pago: $${(financialContext.egresosPendientes || 0).toLocaleString('es-AR')}
 - Fondo en Chanchito (Ahorro líquido): $${financialContext.ahorroTotalARS.toLocaleString('es-AR')} ARS | US$ ${financialContext.ahorroTotalUSD.toLocaleString('es-AR')} USD
 - Gastos por Categoría (% sobre gastos y % sobre ingresos): ${JSON.stringify(financialContext.desgloseCategorias || financialContext.gastosPorCategoria, null, 2)}
@@ -400,51 +409,55 @@ FORMATO: Escribe con elegancia, precisión profesional en español y negritas de
       parts: userTextParts
     });
 
-    // 6. Descubrimiento dinámico de modelos soportados por la API Key
-    let geminiData = null;
-    let lastError = null;
+    const requestBody = { system_instruction: { parts: [{ text: systemPrompt }] }, contents };
+    const body = JSON.stringify({
+      ...requestBody,
+      generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'LOW' } }
+    });
 
-    try {
-      const dynamicModels = await getDynamicGeminiFlashModels(apiKey);
-      const modelsToTry = [
-        process.env.GEMINI_MODEL,
-        ...dynamicModels,
-        ...DEFAULT_FLASH_MODELS
-      ].filter((v, i, a) => v && a.indexOf(v) === i);
-
-      for (const model of modelsToTry) {
-        try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-          const resp = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              system_instruction: { parts: [{ text: systemPrompt }] },
-              contents: contents
-            })
-          });
-
-          if (resp.ok) {
-            geminiData = await resp.json();
-            break;
-          } else {
-            const errBody = await resp.json().catch(() => null);
-            lastError = errBody?.error?.message || `HTTP ${resp.status}`;
-            if (resp.status === 403) break;
+    let replyText;
+    let timedOut = false;
+    for await (const model of geminiModels(apiKey, deadline)) {
+      if (deadline.aborted) break;
+      const attempt = AbortSignal.any([deadline, AbortSignal.timeout(26_000)]);
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        const send = payload => fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: payload,
+          signal: attempt
+        });
+        let response = await send(body);
+        if (response.status === 400) {
+          const detail = await response.json().catch(() => null);
+          if (/thinking/i.test(detail?.error?.message || '')) {
+            response = await send(JSON.stringify({
+              ...requestBody, generationConfig: { maxOutputTokens: 4096 }
+            }));
           }
-        } catch (callErr) {
-          lastError = callErr.message;
         }
+        if (!response.ok) {
+          console.warn('[FluxoAI] El modelo respondió con un error', model, response.status);
+          if (response.status === 401 || response.status === 403) break;
+          continue;
+        }
+        const result = await response.json();
+        replyText = result.candidates?.[0]?.content?.parts
+          ?.filter(part => !part.thought && typeof part.text === 'string')
+          .map(part => part.text).join('').trim();
+        if (replyText) break;
+      } catch (error) {
+        timedOut ||= attempt.aborted || ['AbortError', 'TimeoutError'].includes(error.name);
+        console.warn('[FluxoAI] Falló la consulta al modelo', model, error.name);
       }
-    } catch (listErr) {
-      lastError = listErr.message;
     }
-
-    if (!geminiData) {
-      throw new Error(`FluxoAI Error: ${lastError || 'No se pudo contactar el modelo de IA'}`);
+    if (!replyText) {
+      const exceeded = timedOut || deadline.aborted;
+      return res.status(exceeded ? 504 : 503).json({
+        success: false, error: exceeded ? TIMEOUT_MESSAGE : UNAVAILABLE_MESSAGE
+      });
     }
-
-    const replyText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || 'No pude generar una recomendación en este momento.';
 
     return res.status(200).json({
       success: true,

@@ -6,7 +6,7 @@ import { supabaseCa } from './supabase-ca.js';
 // PostgREST contract and can shift the day with the server timezone.
 pg.types.setTypeParser(1082, value => value);
 
-const keys = { cuentas_principales: 'id_cuenta_principal', tarjetas: 'id_tarjeta', categorias: 'id_categoria', ahorro_subcuentas: 'id_subcuenta', cta_corriente_usuarios: 'id_usuario', movimientos: 'id_movimiento', consumos_tc: 'id_consumo_tarjeta', cc_consumos: 'id_cc_consumo', ahorros: 'id_ahorro', inversiones_movimientos: 'id_inversion_mov', recordatorios: 'id_recordatorio', perfiles_usuario: 'id', logs: 'id', cotizaciones_dolar: 'id', cotizaciones: 'id' };
+const keys = { account_transfers:'id', cuentas_principales: 'id_cuenta_principal', tarjetas: 'id_tarjeta', categorias: 'id_categoria', ahorro_subcuentas: 'id_subcuenta', cta_corriente_usuarios: 'id_usuario', movimientos: 'id_movimiento', consumos_tc: 'id_consumo_tarjeta', cc_consumos: 'id_cc_consumo', ahorros: 'id_ahorro', inversiones_movimientos: 'id_inversion_mov', recordatorios: 'id_recordatorio', perfiles_usuario: 'id', logs: 'id', cotizaciones_dolar: 'id', cotizaciones: 'id' };
 const ident = s => { if (!/^[a-z_][a-z0-9_]*$/i.test(s)) throw new Error('Identificador SQL inválido.'); return `"${s}"`; };
 let pool;
 export function getPool() {

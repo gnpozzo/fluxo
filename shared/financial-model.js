@@ -1,8 +1,10 @@
 import { addMonthsSafe, money, monthBounds, todayArgentina } from './finance.js';
 import { operationInfo, isCardPurchase } from './operation.js';
+import { ACCOUNT_TRANSFER_KIND } from './account-transfers.js';
 
 // One vocabulary for the ledger, charts, planner and conversational channels.
 export function financialKind(row) {
+  if (row.account_transfer_id) return ACCOUNT_TRANSFER_KIND;
   const category = row.id_categoria || '';
   const description = String(row.descripcion || '').toLowerCase();
   if (row.is_pago_tc || category === 'CAT_PAGO_TC' || description.startsWith('pago resumen:')) return 'CARD_PAYMENT';
@@ -60,13 +62,15 @@ export function certainty(row, today = todayArgentina()) {
 
 export function summarize(rows, currency = 'ARS') {
   const result = { ingresos: 0, egresos: 0, resultado: 0, egresosSaldados: 0, egresosPendientes: 0,
-    reservas: 0, retiros: 0, transferencias: 0, pctSaldado: 0, pctPendiente: 0 };
+    reservas: 0, retiros: 0, transferencias: 0, transferenciasEntrantes: 0, transferenciasSalientes: 0, pctSaldado: 0, pctPendiente: 0 };
   for (const row of rows || []) {
     if ((row.moneda || 'ARS') !== currency) continue;
     const amount = Math.abs(Number(row.importe || 0));
     const kind = financialKind(row);
     if (kind === 'INCOME') result.ingresos += amount;
-    else if (kind === 'EXPENSE') {
+    else if (kind === ACCOUNT_TRANSFER_KIND) {
+      result[row.tipo_mov==='INGRESO'?'transferenciasEntrantes':'transferenciasSalientes'] += amount;
+    } else if (kind === 'EXPENSE') {
       result.egresos += amount;
       result[row.pagado ? 'egresosSaldados' : 'egresosPendientes'] += amount;
     } else {
@@ -75,7 +79,7 @@ export function summarize(rows, currency = 'ARS') {
       if (direction !== 0) result[direction < 0 ? 'reservas' : 'retiros'] += amount;
     }
   }
-  result.resultado = result.ingresos - result.egresos;
+  result.resultado = result.ingresos - result.egresos + result.transferenciasEntrantes - result.transferenciasSalientes;
   result.pctSaldado = result.egresos ? Math.round(result.egresosSaldados / result.egresos * 100) : 0;
   result.pctPendiente = result.egresos ? 100 - result.pctSaldado : 0;
   for (const key of Object.keys(result)) result[key] = money(result[key]);
@@ -122,7 +126,7 @@ export function planMonth(rows, plan = {}, currency = 'ARS', today = todayArgent
   const extraIncome = money((plan.incomes||[]).reduce((n,item)=>n+Number(item.amount||0),0));
   const income = Math.max(actual.ingresos, Number(plan.income || 0)) + extraIncome;
   const availability = savingAvailability(actual, effectiveSavingsTarget(plan), plan.pendingCcHold);
-  const afterPending = income - actual.egresos - budgetRemaining - availability.reintegrosPendientes;
+  const afterPending = income - actual.egresos + actual.transferenciasEntrantes - actual.transferenciasSalientes - budgetRemaining - availability.reintegrosPendientes;
   const reserve = availability.reservaPrevista;
   const scenarios = money((plan.scenarios || []).reduce((n, s) => n + Number(s.amount || 0), 0));
   return { ...actual, ...availability, comprometido: money(actual.egresos - estimated), estimado: money(estimated),
